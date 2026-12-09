@@ -9,6 +9,9 @@
     "vscode": "^1.146.0"
   },
   "main": "./dist/extension.js",
+  "capabilities": {
+    "virtualWorkspaces": true
+  },
   "activationEvents": [
     "onCommand:latexComfort.showCompileProblems",
     "onCommand:latexComfort.toggleBold",
@@ -26,6 +29,7 @@
     "onCommand:latexComfort.nextCompileProblem",
     "onCommand:latexComfort.previousCompileProblem",
     "onLanguage:latex",
+    "onLanguage:tex",
     "onLanguage:markdown",
     "onView:latexComfort.papers"
   ],

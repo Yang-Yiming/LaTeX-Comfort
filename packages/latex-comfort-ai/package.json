@@ -9,6 +9,12 @@
     "vscode": "^1.146.0"
   },
   "main": "./dist/extension.js",
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Selection editing works in virtual workspaces; local CLI agents require a local workspace folder."
+    }
+  },
   "activationEvents": [
     "onCommand:latexComfort.ai.openAgent",
     "onCommand:latexComfort.ai.editSelection",

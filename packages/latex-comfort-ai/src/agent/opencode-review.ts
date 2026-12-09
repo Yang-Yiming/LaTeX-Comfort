@@ -23,7 +23,7 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
 
 async function configureOpenCodeReview(): Promise<void> {
   const root =
-    vscode.workspace.workspaceFolders?.[0]?.uri ??
+    vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri ??
     (vscode.window.activeTextEditor?.document.uri.scheme === "file"
       ? vscode.Uri.file(
           nodePath.dirname(vscode.window.activeTextEditor.document.uri.fsPath),
@@ -31,7 +31,7 @@ async function configureOpenCodeReview(): Promise<void> {
       : undefined);
   if (!root) {
     void vscode.window.showWarningMessage(
-      "Open a folder before configuring OpenCode review.",
+      "Open a local folder before configuring OpenCode review.",
     );
     return;
   }

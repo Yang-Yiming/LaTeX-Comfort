@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import * as vscode from "vscode";
 import { PAPER_COMMANDS } from "@latex-comfort/shared";
 import { addConfirmationText, candidateQuickPick } from "./add-flow";
@@ -18,7 +19,25 @@ import { paperLinkTarget, paperTreeItem, searchPaperItem } from "./tree";
 
 const VIEW_ID = "latexComfort.papers";
 const CONFIG_SECTION = "latexComfort.papers";
+const BIB_STATE_KEY = "latexComfort.papers.bibliographyByFolder";
 const EXCLUDE = "**/{node_modules,.git}/**";
+const EXCLUDED_DIRS = new Set(["node_modules", ".git"]);
+const LATEX_LANGUAGES = new Set(["latex", "tex", "latex-expl3"]);
+const LATEX_DOCUMENT_SELECTOR: vscode.DocumentSelector = [
+  { language: "latex" },
+  { language: "tex" },
+  { language: "latex-expl3" },
+];
+
+function isLatexDocument(document: vscode.TextDocument): boolean {
+  const path = document.uri.path || document.fileName;
+  return LATEX_LANGUAGES.has(document.languageId) || /\.(?:tex|ltx)$/iu.test(path);
+}
+
+function isBibDocument(document: vscode.TextDocument): boolean {
+  const path = document.uri.path || document.fileName;
+  return document.languageId === "bibtex" || /\.bib$/iu.test(path);
+}
 
 type PaperFilter = "all" | "cited" | "uncited";
 
@@ -53,6 +72,8 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
   private generation = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
+  constructor(private readonly workspaceState?: vscode.Memento) {}
+
   start(): vscode.Disposable[] {
     this.treeView = vscode.window.createTreeView(VIEW_ID, {
       treeDataProvider: this,
@@ -73,7 +94,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
       texWatcher.onDidChange(() => this.scheduleRefresh()),
       texWatcher.onDidDelete(() => this.scheduleRefresh()),
       vscode.workspace.onDidSaveTextDocument((document) => {
-        if (document.languageId === "latex" || document.fileName.toLowerCase().endsWith(".tex")) {
+        if (isLatexDocument(document) || isBibDocument(document)) {
           this.scheduleRefresh();
         }
       }),
@@ -83,7 +104,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         if (event.affectsConfiguration(`${CONFIG_SECTION}.bibliographyPath`)) this.scheduleRefresh();
       }),
       vscode.languages.registerCompletionItemProvider(
-        { language: "latex" },
+        LATEX_DOCUMENT_SELECTOR,
         {
           provideCompletionItems: (document, position) => this.provideCompletionItems(document, position),
         },
@@ -92,11 +113,11 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         " ",
       ),
       vscode.languages.registerHoverProvider(
-        { language: "latex" },
+        LATEX_DOCUMENT_SELECTOR,
         { provideHover: (document, position) => this.provideHover(document, position) },
       ),
       vscode.languages.registerDefinitionProvider(
-        { language: "latex" },
+        LATEX_DOCUMENT_SELECTOR,
         { provideDefinition: (document, position) => this.provideDefinition(document, position) },
       ),
       vscode.commands.registerCommand(PAPER_COMMANDS.refresh, () => this.refresh()),
@@ -157,29 +178,27 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     this.currentFolder = folder;
 
     try {
-      const discoveredUris = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(folder, "**/*.bib"),
-        EXCLUDE,
-        2000,
-      );
-      const discovered = discoveredUris.map((uri) => this.relativeToFolder(uri));
+      const discoveredUris = await this.findFolderFiles(folder, "**/*.bib", [".bib"], 2000);
+      const discovered = discoveredUris.map((uri) => this.relativeToFolder(uri, folder));
       if (generation !== this.generation) return;
 
       const activeInFolder = active && vscode.workspace.getWorkspaceFolder(active.document.uri)?.uri.toString() === folder.uri.toString()
         ? active
         : undefined;
-      const configured = vscode.workspace
+      const configured = (vscode.workspace
         .getConfiguration(CONFIG_SECTION, folder.uri)
-        .get<string>("bibliographyPath") ?? "";
+        .get<string>("bibliographyPath") ?? "").trim()
+        || this.savedBibliography(folder)
+        || "";
       const remembered = this.bibliographyUri
         && vscode.workspace.getWorkspaceFolder(this.bibliographyUri)?.uri.toString() === folder.uri.toString()
-        ? this.relativeToFolder(this.bibliographyUri)
+        ? this.relativeToFolder(this.bibliographyUri, folder)
         : undefined;
       const selected = chooseBibliography({
         configured,
         activeSource: activeInFolder?.document.getText(),
         activePath: activeInFolder
-          ? vscode.workspace.asRelativePath(activeInFolder.document.uri, false).replace(/\\/g, "/")
+          ? this.relativeToFolder(activeInFolder.document.uri, folder)
           : undefined,
         discovered,
         remembered,
@@ -212,17 +231,75 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     }
   }
 
-  private relativeToFolder(uri: vscode.Uri): string {
+  private relativeToFolder(uri: vscode.Uri, folder?: vscode.WorkspaceFolder): string {
+    if (folder && uri.scheme === folder.uri.scheme && uri.authority === folder.uri.authority) {
+      const relative = posix.relative(folder.uri.path, uri.path);
+      if (relative && !relative.startsWith("..")) return relative;
+    }
     return vscode.workspace.asRelativePath(uri, false).replace(/\\/g, "/");
+  }
+
+  private async findFolderFiles(
+    folder: vscode.WorkspaceFolder,
+    glob: string,
+    extensions: readonly string[],
+    maxResults: number,
+  ): Promise<vscode.Uri[]> {
+    if (folder.uri.scheme === "file") {
+      return vscode.workspace.findFiles(new vscode.RelativePattern(folder, glob), EXCLUDE, maxResults);
+    }
+
+    const results: vscode.Uri[] = [];
+    const queue: Array<{ uri: vscode.Uri; depth: number }> = [{ uri: folder.uri, depth: 0 }];
+    const maxDepth = 20;
+
+    while (queue.length > 0 && results.length < maxResults) {
+      const next = queue.shift()!;
+      let entries: [string, vscode.FileType][];
+      try {
+        entries = await vscode.workspace.fs.readDirectory(next.uri);
+      } catch {
+        continue;
+      }
+
+      for (const [name, type] of entries) {
+        if (results.length >= maxResults) break;
+        const isSymlink = (type & vscode.FileType.SymbolicLink) !== 0;
+        const isDir = (type & vscode.FileType.Directory) !== 0;
+        const isFile = (type & vscode.FileType.File) !== 0;
+        if (isDir && !isSymlink) {
+          if (!EXCLUDED_DIRS.has(name) && next.depth < maxDepth) {
+            queue.push({ uri: vscode.Uri.joinPath(next.uri, name), depth: next.depth + 1 });
+          }
+          continue;
+        }
+        if (isFile || (!isDir && !isSymlink)) {
+          const lower = name.toLowerCase();
+          if (extensions.some((ext) => lower.endsWith(ext))) {
+            results.push(vscode.Uri.joinPath(next.uri, name));
+          }
+        }
+      }
+    }
+
+    return results;
+  }
+
+  private savedBibliography(folder: vscode.WorkspaceFolder): string | undefined {
+    const map = this.workspaceState?.get<Record<string, string>>(BIB_STATE_KEY);
+    return map?.[folder.uri.toString()];
+  }
+
+  private async saveBibliographyInState(folder: vscode.WorkspaceFolder, relative: string): Promise<void> {
+    if (!this.workspaceState) return;
+    const map = { ...(this.workspaceState.get<Record<string, string>>(BIB_STATE_KEY) ?? {}) };
+    map[folder.uri.toString()] = relative;
+    await this.workspaceState.update(BIB_STATE_KEY, map);
   }
 
   private async scanCitationUses(folder: vscode.WorkspaceFolder): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
-    const files = await vscode.workspace.findFiles(
-      new vscode.RelativePattern(folder, "**/*.{tex,ltx}"),
-      EXCLUDE,
-      5000,
-    );
+    const files = await this.findFolderFiles(folder, "**/*.{tex,ltx}", [".tex", ".ltx"], 5000);
     for (let start = 0; start < files.length; start += 32) {
       const texts = await Promise.all(files.slice(start, start + 32).map(async (uri) => {
         try {
@@ -243,9 +320,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
   private activeLatexEditor(): vscode.TextEditor | undefined {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return undefined;
-    return editor.document.languageId === "latex" || editor.document.fileName.toLowerCase().endsWith(".tex")
-      ? editor
-      : undefined;
+    return isLatexDocument(editor.document) ? editor : undefined;
   }
 
   private setPapers(
@@ -267,7 +342,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
   private updateViewDescription(): void {
     if (!this.treeView) return;
     const folder = this.currentFolder;
-    const bibliography = this.bibliographyUri ? this.relativeToFolder(this.bibliographyUri) : "";
+    const bibliography = this.bibliographyUri ? this.relativeToFolder(this.bibliographyUri, folder) : "";
     const filter = this.filter === "all" ? "" : this.filter === "cited" ? "Cited" : "Uncited";
     const folderLabel = (vscode.workspace.workspaceFolders?.length ?? 0) > 1 && folder ? folder.name : "";
     this.treeView.description = [folderLabel, bibliography, filter].filter(Boolean).join(" · ") || undefined;
@@ -590,10 +665,10 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     }
     const candidates: Array<{ label: string; description?: string; folder: vscode.WorkspaceFolder; uri: vscode.Uri }> = [];
     for (const folder of folders) {
-      const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, "**/*.bib"), EXCLUDE, 2000);
+      const files = await this.findFolderFiles(folder, "**/*.bib", [".bib"], 2000);
       for (const uri of files) {
         candidates.push({
-          label: this.relativeToFolder(uri),
+          label: this.relativeToFolder(uri, folder),
           description: folders.length > 1 ? folder.name : undefined,
           folder,
           uri,
@@ -610,12 +685,20 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
       matchOnDescription: true,
     });
     if (!picked) return;
-    const relative = this.relativeToFolder(picked.uri);
-    await vscode.workspace.getConfiguration(CONFIG_SECTION, picked.folder.uri).update(
-      "bibliographyPath",
-      relative,
-      vscode.ConfigurationTarget.WorkspaceFolder,
-    );
+    const relative = this.relativeToFolder(picked.uri, picked.folder);
+    if (picked.folder.uri.scheme === "file") {
+      try {
+        await vscode.workspace.getConfiguration(CONFIG_SECTION, picked.folder.uri).update(
+          "bibliographyPath",
+          relative,
+          vscode.ConfigurationTarget.WorkspaceFolder,
+        );
+      } catch {
+        await this.saveBibliographyInState(picked.folder, relative);
+      }
+    } else {
+      await this.saveBibliographyInState(picked.folder, relative);
+    }
     await this.refresh(picked.folder);
   }
 }

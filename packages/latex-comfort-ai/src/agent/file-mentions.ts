@@ -34,7 +34,7 @@ export function rankFileMentions(
 
 export async function findWorkspaceFiles(query: string): Promise<AgentUiFileMention[]> {
   const vscode = await import("vscode");
-  const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const root = vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri;
   if (!root) return [];
   const uris = await vscode.workspace.findFiles("**/*", EXCLUDE_GLOB, MAX_WORKSPACE_FILES);
   const paths = uris

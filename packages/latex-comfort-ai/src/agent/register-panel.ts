@@ -51,7 +51,7 @@ function readReviewAutoOpen(): boolean {
 }
 
 function workspaceDirectory(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri.fsPath;
 }
 
 function activeFileDirectory(): string | undefined {
@@ -112,6 +112,7 @@ async function authenticateTerminal(
 function containedPath(candidate: string): string | undefined {
   const folders = vscode.workspace.workspaceFolders ?? [];
   for (const folder of folders) {
+    if (folder.uri.scheme !== "file") continue;
     const root = folder.uri.fsPath;
     const absolute = path.isAbsolute(candidate)
       ? path.normalize(candidate)

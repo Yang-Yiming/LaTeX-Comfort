@@ -189,7 +189,7 @@ function readAgentSettings(): AgentSettings {
 }
 
 function workspaceDirectory(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri.fsPath;
 }
 
 function activeFileDirectory(): string | undefined {
