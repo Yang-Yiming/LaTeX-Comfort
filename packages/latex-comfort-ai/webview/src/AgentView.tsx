@@ -482,11 +482,9 @@ type EmptyDensity = (typeof EMPTY_DENSITIES)[number];
 
 function AgentEmptyThread({
   context,
-  bottomInsetPx,
   onStarter,
 }: {
   context?: AgentUiContext;
-  bottomInsetPx: number;
   onStarter(prompt: string): void;
 }) {
   const [fit, setFit] = useState({ step: 0, generation: 0 });
@@ -524,7 +522,6 @@ function AgentEmptyThread({
 
   const showTitle = density === "full" || density === "compact" || density === "chips";
   const showHint = density === "full" || density === "compact";
-  const showChip = showTitle && hasSelection && context;
 
   const renderStarter = (starter: (typeof STARTERS)[number]) => {
     const prompt = hasSelection ? starter.selectedPrompt : starter.prompt;
@@ -592,7 +589,6 @@ function AgentEmptyThread({
       <div
         ref={viewportRef}
         className="lattice-empty-viewport"
-        style={{ bottom: `${bottomInsetPx + 8}px` }}
       >
         <div className="lattice-empty-center">
           {showTitle ? <h2 className="lattice-empty-title">Work on this paper</h2> : null}
@@ -603,7 +599,6 @@ function AgentEmptyThread({
                 : "To work on a single passage, select it in the editor"}
             </p>
           ) : null}
-          {showChip ? <ContextChip context={context} /> : null}
           <ul className="lattice-starters">
             {STARTERS.map(renderStarter)}
           </ul>
@@ -616,11 +611,6 @@ function AgentEmptyThread({
 function AgentLoadingSkeleton() {
   return (
     <div className="lattice-agent-skeleton" aria-hidden="true">
-      <div className="lattice-skeleton-header">
-        <span className="lattice-skeleton-thread" />
-        <span className="lattice-skeleton-chip" data-end />
-        <span className="lattice-skeleton-square" />
-      </div>
       <div className="lattice-skeleton-body">
         <span className="lattice-skeleton-heading" />
         <span className="lattice-skeleton-description"><span /><span /></span>
@@ -630,10 +620,6 @@ function AgentLoadingSkeleton() {
             <span className="lattice-skeleton-lines"><span style={{ width: `${width}%` }} /><span /></span>
           </div>
         ))}
-      </div>
-      <div className="lattice-skeleton-composer">
-        <span className="lattice-skeleton-placeholder" />
-        <span className="lattice-skeleton-round" />
       </div>
     </div>
   );
@@ -706,6 +692,16 @@ function AgentEntry({
       );
     case "tool": {
       const failed = entry.status === "failed";
+      const hasLocations = Boolean(entry.locations?.length);
+      if (!hasLocations) {
+        return (
+          <div className="lattice-work-row is-static" data-status={entry.status}>
+            <span className="lattice-work-status">{statusIcon(entry.status)}</span>
+            <span className="lattice-work-title">{entry.title || entry.name || "Tool call"}</span>
+            {entry.kind ? <span className="lattice-work-kind">{entry.kind}</span> : null}
+          </div>
+        );
+      }
       return (
         <details className="lattice-work-row" data-status={entry.status} open={failed || entry.status === "pending" || entry.status === "in_progress" || undefined}>
           <summary>
@@ -714,22 +710,20 @@ function AgentEntry({
             {entry.kind ? <span className="lattice-work-kind">{entry.kind}</span> : null}
             <span className="lattice-work-chevron"><Icon name="chevron" size={12} /></span>
           </summary>
-          {entry.locations?.length ? (
-            <div className="lattice-work-locations">
-              {entry.locations.map((location, index) => (
-                <button
-                  type="button"
-                  className="lattice-location"
-                  key={`${location.path}:${location.line ?? 0}:${index}`}
-                  onClick={() => onOpenLocation(location.path, location.line)}
-                >
-                  <Icon name="file" size={12} />
-                  <span>{shortPath(location.path)}</span>
-                  {location.line ? <span className="lattice-location-line">{location.line}</span> : null}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div className="lattice-work-locations">
+            {entry.locations!.map((location, index) => (
+              <button
+                type="button"
+                className="lattice-location"
+                key={`${location.path}:${location.line ?? 0}:${index}`}
+                onClick={() => onOpenLocation(location.path, location.line)}
+              >
+                <Icon name="file" size={12} />
+                <span>{shortPath(location.path)}</span>
+                {location.line ? <span className="lattice-location-line">{location.line}</span> : null}
+              </button>
+            ))}
+          </div>
         </details>
       );
     }
@@ -913,14 +907,19 @@ function AgentPermissionPanel({
 function AgentPicker({
   agentId,
   agentLabel,
+  disabled,
   onSelectAgent,
 }: {
   agentId: AgentUiAgentId;
   agentLabel: string;
+  disabled?: boolean;
   onSelectAgent(agentId: AgentUiAgentId): void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
@@ -932,7 +931,14 @@ function AgentPicker({
 
   return (
     <div className="lattice-picker" ref={rootRef}>
-      <button type="button" className="lattice-picker-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button
+        type="button"
+        className="lattice-picker-trigger"
+        aria-expanded={open}
+        disabled={disabled}
+        title={disabled ? "Start a new thread to switch agents" : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
         <Icon name="agent" size={13} />
         <span>{agentLabel}</span>
         <Icon name="chevron" size={11} />
@@ -1453,7 +1459,7 @@ function AgentComposer({
               ref={textareaRef}
               rows={1}
               aria-label="Prompt"
-              placeholder="Do anything in Lattice"
+              placeholder="Ask about this paper…"
               value={draft}
               disabled={snapshot.phase === "authentication_required"}
               onChange={(event) => {
@@ -1476,6 +1482,7 @@ function AgentComposer({
               <AgentPicker
                 agentId={snapshot.agentId}
                 agentLabel={snapshot.agentLabel}
+                disabled={snapshot.entries.length > 0}
                 onSelectAgent={onSelectAgent}
               />
               <ApprovalModePicker
@@ -1795,7 +1802,7 @@ export function AgentView(props: AgentViewProps) {
             snapshot.phase === "starting" ? (
               <AgentLoadingSkeleton />
             ) : (
-              <AgentEmptyThread context={snapshot.context} bottomInsetPx={composerHeight} onStarter={onStarter} />
+              <AgentEmptyThread context={snapshot.context} onStarter={onStarter} />
             )
           ) : (
             <div className="lattice-timeline">

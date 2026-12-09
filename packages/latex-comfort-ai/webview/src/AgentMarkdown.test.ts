@@ -32,4 +32,12 @@ describe("AgentMarkdown", () => {
     expect(html).toContain("<td>2</td>");
     expect(html).not.toContain("<a");
   });
+
+  it("keeps underscores inside identifiers and LaTeX intact", () => {
+    const html = render("See fig_a_b and \\ref{sec_intro_1} for _real emphasis_.");
+
+    expect(html).toContain("fig_a_b");
+    expect(html).toContain("\\ref{sec_intro_1}");
+    expect(html).toContain("<em>real emphasis</em>");
+  });
 });

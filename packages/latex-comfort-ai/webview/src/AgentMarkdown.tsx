@@ -10,7 +10,7 @@ function safeHref(value: string): string | undefined {
 }
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\([^)]+\))/g;
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w\\])__[^_\n]+__(?!\w)|~~[^~\n]+~~|\*[^*\n]+\*|(?<![\w\\])_[^_\n]+_(?!\w)|\[[^\]\n]+\]\([^)]+\))/g;
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;

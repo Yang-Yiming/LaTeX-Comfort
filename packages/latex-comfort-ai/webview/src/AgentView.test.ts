@@ -81,7 +81,7 @@ describe("AgentView", () => {
     expect(html).toContain("Check references");
     expect(html).toContain("Model One");
     expect(html).toContain("OpenCode");
-    expect(html).toContain("Do anything in Lattice");
+    expect(html).toContain("Ask about this paper…");
   });
 
   it("detects slash command and file mention queries", () => {
