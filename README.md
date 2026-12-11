@@ -12,6 +12,12 @@ This repository contains two extensions and one installation bundle:
 
 The core extension also includes a project-scoped Papers view: browse the project bibliography, search it, add papers by DOI/arXiv/title/BibTeX, and insert citations. See `docs/paper-basics.md`.
 
+## Overleaf Workshop
+
+When using **Overleaf Workshop**, opening projects with **Open Project Local Replica** (`file://` workspace synced in the background) is strongly recommended so **LaTeX Workshop** IntelliSense, VS Code global search, and **LaTeX Comfort AI**'s Agent panel all work seamlessly.
+
+If you open a project directly over `overleaf-workshop://`, **LaTeX Comfort** includes a lightweight `\ref` label completion fallback that scans project `.tex` files for `\label{...}`.
+
 ## AI features
 
 The AI extension currently includes:

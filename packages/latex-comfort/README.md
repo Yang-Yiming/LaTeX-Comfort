@@ -19,6 +19,11 @@ Core quality-of-life improvements for LaTeX writing in VS Code.
   including next/previous problem commands.
 - Project-scoped Papers view backed by the project `.bib` file.
 - Add one paper by DOI, arXiv id, title or BibTeX, then insert `\cite{key}`.
+- Lightweight `\ref` label completion fallback for remote `overleaf-workshop://` projects by scanning project `.tex` files for `\label{...}`.
+
+## Overleaf Workshop
+
+When using **Overleaf Workshop**, opening projects via **Open Project Local Replica** (`file://` workspace synced in the background) is recommended so **LaTeX Workshop** IntelliSense and VS Code global search work normally. If you open a project directly over `overleaf-workshop://`, the `\ref` fallback above provides label suggestions automatically.
 
 ## Formatting shortcuts
 
