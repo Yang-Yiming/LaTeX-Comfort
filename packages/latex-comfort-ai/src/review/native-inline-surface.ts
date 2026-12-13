@@ -142,7 +142,7 @@ export class NativeInlineSurface implements ReviewSurface {
           review.hunks.length,
           accepted,
           COMMAND.toggleHunk,
-          { deleted, insert: hunk.insert },
+          { deleted, insert: hunk.insert, ...(hunk.heldReason ? { heldReason: hunk.heldReason } : {}) },
         ),
       );
       hoverMessage.isTrusted = true;

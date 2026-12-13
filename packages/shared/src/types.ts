@@ -48,6 +48,7 @@ export interface Hunk {
   from: number;
   to: number;
   insert: string;
+  heldReason?: string;
 }
 
 export interface ReviewReadyState {

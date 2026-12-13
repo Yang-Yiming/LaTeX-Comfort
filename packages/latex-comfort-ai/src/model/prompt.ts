@@ -69,3 +69,12 @@ export function cleanModelReply(reply: string): string {
 
   return text.trim();
 }
+
+/** Restores original leading/trailing whitespace when the model reply was trimmed. */
+export function preserveEdgeWhitespace(original: string, reply: string): string {
+  const leading = /^\s*/.exec(original)?.[0] ?? "";
+  const trailing = /\s*$/.exec(original)?.[0] ?? "";
+  const core = reply.trim();
+  if (!core) return original;
+  return `${leading}${core}${trailing}`;
+}
