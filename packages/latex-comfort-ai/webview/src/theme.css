@@ -216,6 +216,10 @@ body.vscode-high-contrast-light {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.inline-edit.is-held[data-status="kept"] {
+  border-bottom: 1px dashed var(--vscode-editorWarning-foreground, #cca700);
+}
+
 @keyframes review-edit-in {
   from { opacity: 0.15; }
   to { opacity: 1; }

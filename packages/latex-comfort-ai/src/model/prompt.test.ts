@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEditPrompt, cleanModelReply } from "./prompt";
+import { buildEditPrompt, cleanModelReply, preserveEdgeWhitespace } from "./prompt";
 
 describe("buildEditPrompt", () => {
   it("asks for a complete replacement with no diff or commentary", () => {
@@ -47,5 +47,11 @@ describe("cleanModelReply", () => {
 
   it("keeps unfenced replacement text", () => {
     expect(cleanModelReply("  Better sentence.  ")).toBe("Better sentence.");
+  });
+
+  it("preserves original leading indentation and trailing newlines", () => {
+    expect(preserveEdgeWhitespace("  Old sentence.\n", "New sentence.")).toBe(
+      "  New sentence.\n",
+    );
   });
 });

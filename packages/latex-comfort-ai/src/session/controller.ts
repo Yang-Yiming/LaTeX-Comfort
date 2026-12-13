@@ -5,7 +5,8 @@ import type {
 } from "@latex-comfort/shared";
 import { applyHunks } from "../diff/apply";
 import { diffHunks } from "../diff/diff";
-import { buildEditPrompt } from "../model/prompt";
+import { guardLatexHunks } from "../diff/latex-guard";
+import { buildEditPrompt, preserveEdgeWhitespace } from "../model/prompt";
 import type { EditProvider } from "../model/provider";
 import {
   allHunkIds,
@@ -111,11 +112,10 @@ export class EditController {
         return;
       }
 
-      const hunks = diffHunks(session.text, result.text);
-      if (!hunks.length) {
-        this.active.hunks = [];
-        this.active.selectedHunkIds = new Set();
-        this.active.loading = false;
+      const proposed = preserveEdgeWhitespace(session.text, result.text);
+      const rawHunks = diffHunks(session.text, proposed);
+      if (!rawHunks.length) {
+        this.active = null;
         this.render({
           status: "error",
           context: contextFromSession(session),
@@ -125,11 +125,16 @@ export class EditController {
         return;
       }
 
+      const isLatex = session.languageId === "latex" || session.languageId === "tex" || session.languageId === "latex-expl3";
+      const guarded = isLatex
+        ? guardLatexHunks(session.text, rawHunks, mode)
+        : { hunks: rawHunks, defaultSelectedIds: allHunkIds(rawHunks) };
+
       this.active = {
         ...this.active,
-        hunks,
-        proposed: result.text,
-        selectedHunkIds: allHunkIds(hunks),
+        hunks: guarded.hunks,
+        proposed,
+        selectedHunkIds: guarded.defaultSelectedIds,
         providerLabel: label,
         modelLabel: result.label,
         loading: false,
@@ -137,6 +142,7 @@ export class EditController {
       this.renderReady();
     } catch (error) {
       if (abort.signal.aborted) return;
+      this.active = null;
       this.render({
         status: "error",
         context: contextFromSession(session),

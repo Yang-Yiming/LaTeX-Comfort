@@ -53,11 +53,14 @@ export function hunkHoverMarkdown(
   total: number,
   accepted: boolean,
   commandId: string,
-  change?: { deleted: string; insert: string },
+  change?: { deleted: string; insert: string; heldReason?: string },
 ): string {
   const action = accepted ? "Skip this change" : "Use this change";
   const argumentsJson = encodeURIComponent(JSON.stringify([id, !accepted]));
   const parts = [`**Change ${id + 1} of ${total}**`];
+  if (change?.heldReason) {
+    parts.push(`Protected: ${change.heldReason}`);
+  }
   if (change) {
     const del = change.deleted ? `~~${compactPreview(change.deleted, 120)}~~` : "";
     const ins = change.insert ? `**${compactPreview(change.insert, 120)}**` : "";

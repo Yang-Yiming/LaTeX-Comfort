@@ -26,6 +26,8 @@ import type { EditController } from "./session/controller";
 
 type ModePick = vscode.QuickPickItem & {
   mode: EditMode;
+  presetInstruction?: string;
+  needsInput?: boolean;
 };
 
 const MODE_ITEMS: ModePick[] = [
@@ -40,9 +42,22 @@ const MODE_ITEMS: ModePick[] = [
     mode: "polish",
   },
   {
+    label: "Tighten",
+    description: "Trim filler and redundancy while keeping technical meaning",
+    mode: "polish",
+    presetInstruction: "Tighten the prose, remove filler and redundancy, and keep the technical meaning and all LaTeX intact.",
+  },
+  {
+    label: "Academic English",
+    description: "Rewrite or translate into clear, formal academic English",
+    mode: "rewrite",
+    presetInstruction: "Translate or rewrite into clear, formal academic English while preserving all technical terms and LaTeX markup.",
+  },
+  {
     label: "Rewrite…",
     description: "Give the AI your own instruction",
     mode: "rewrite",
+    needsInput: true,
   },
 ];
 
@@ -89,8 +104,8 @@ export async function editSelection(controller: EditController): Promise<void> {
   });
   if (!pick) return;
 
-  let instruction = "";
-  if (pick.mode === "rewrite") {
+  let instruction = pick.presetInstruction ?? "";
+  if (pick.needsInput) {
     const input = await vscode.window.showInputBox({
       title: "LaTeX Comfort AI: Rewrite",
       prompt: "Describe the change",

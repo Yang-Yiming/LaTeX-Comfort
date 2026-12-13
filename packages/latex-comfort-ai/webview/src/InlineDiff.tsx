@@ -49,7 +49,7 @@ export function InlineDiff({ original, hunks, rejected, onToggle }: Props) {
     parts.push(
       <span
         key={`edit-${hunk.id}`}
-        className="inline-edit"
+        className={`inline-edit${hunk.heldReason ? " is-held" : ""}`}
         data-status={applied ? "applied" : "kept"}
         style={{ "--edit-index": index } as CSSProperties}
         role="button"
@@ -60,7 +60,13 @@ export function InlineDiff({ original, hunks, rejected, onToggle }: Props) {
             ? `Replace ${JSON.stringify(deleted)} with ${JSON.stringify(hunk.insert)}`
             : `Insert ${JSON.stringify(hunk.insert)}`
         }
-        title={applied ? "Click to keep the original" : "Click to apply this change"}
+        title={
+          hunk.heldReason
+            ? `${hunk.heldReason} (${applied ? "click to keep original" : "held by default — click to apply"})`
+            : applied
+              ? "Click to keep the original"
+              : "Click to apply this change"
+        }
         onClick={() => {
           if (window.getSelection()?.isCollapsed !== false) {
             onToggle(hunk.id, !applied);

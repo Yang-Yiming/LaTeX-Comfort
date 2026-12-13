@@ -123,4 +123,21 @@ describe("EditController", () => {
     expect(states.at(-1)).toMatchObject({ status: "error" });
     expect((states.at(-1) as { message?: string }).message).toContain("changed");
   });
+
+  it("holds protected LaTeX citation edits by default in proofread mode", async () => {
+    const texSelection: SelectionContext = {
+      ...selection,
+      text: "  This are wrong \\cite{smith2024}.  ",
+    };
+    const { controller, states } = setup("This is right \\cite{jones2024}.");
+    await controller.start(texSelection, "proofread", "", { before: "", after: "" });
+
+    const ready = states.at(-1);
+    expect(ready?.status).toBe("ready");
+    if (ready?.status !== "ready") throw new Error("expected ready state");
+    expect(ready.review.proposed).toBe("  This is right \\cite{jones2024}.  ");
+    const held = ready.review.hunks.find((h) => h.heldReason);
+    expect(held?.heldReason).toContain("citation");
+    expect(ready.selectedHunkIds).not.toContain(held!.id);
+  });
 });
