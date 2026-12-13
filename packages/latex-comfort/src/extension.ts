@@ -9,7 +9,7 @@ import { registerSymbolCommands } from "./features/symbols/controller";
 
 export function activate(context: vscode.ExtensionContext): LatexComfortApi {
   const compileProblems = new CompileProblemsController();
-  const papers = new PapersController(context.workspaceState);
+  const papers = new PapersController(context.extensionUri, context.workspaceState);
   const refFallback = new RefFallbackController();
   const wordCount = new WordCountStatusController();
   context.subscriptions.push(
