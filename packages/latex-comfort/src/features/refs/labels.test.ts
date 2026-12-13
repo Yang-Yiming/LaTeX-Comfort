@@ -48,8 +48,9 @@ describe("refCompletionContext", () => {
     });
   });
 
-  it("returns null for non-ref commands or closed braces", () => {
+  it("returns null for non-ref commands, \\href, or closed braces", () => {
     expect(refCompletionContext(String.raw`\cite{smith2024`)).toBeNull();
+    expect(refCompletionContext(String.raw`\href{https://example.com`)).toBeNull();
     expect(refCompletionContext(String.raw`\section{Intro`)).toBeNull();
     expect(refCompletionContext(String.raw`\ref{sec:intro} and `)).toBeNull();
   });

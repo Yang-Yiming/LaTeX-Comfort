@@ -18,16 +18,34 @@ describe("countWords", () => {
     expect(countWords("100\\% coverage")).toMatchObject({ words: 2 });
   });
 
+  it("strips preamble and non-prose commands from word counts", () => {
+    const doc = [
+      "\\documentclass{article}",
+      "\\usepackage{amsmath}",
+      "\\begin{document}",
+      "\\begin{equation}",
+      "x = y",
+      "\\end{equation}",
+      "See \\cite{smith2024} and \\ref{eq:main}.",
+      "\\end{document}",
+    ].join("\n");
+    expect(countWords(doc).words).toBe(4);
+  });
+
   it("returns zeros for empty text", () => {
     expect(countWords("")).toEqual({ words: 0, characters: 0, lines: 0 });
   });
 });
 
 describe("wordCountLabel", () => {
-  it("labels a file count", () => {
+  it("labels a file count and singularizes 1 word", () => {
     expect(wordCountLabel({ words: 12, characters: 80, lines: 3 }, false)).toEqual({
       text: "$(symbol-string) 12 words",
       tooltip: "This file: 12 words, 80 characters, 3 lines.",
+    });
+    expect(wordCountLabel({ words: 1, characters: 5, lines: 1 }, false)).toEqual({
+      text: "$(symbol-string) 1 word",
+      tooltip: "This file: 1 word, 5 characters, 1 line.",
     });
   });
 

@@ -84,6 +84,10 @@ function valuePartEnd(source: string, start: number, close: string): number {
     let depth = 0;
     for (let index = start + 1; index < source.length; index += 1) {
       const character = source[index];
+      if (character === "\\") {
+        index += 1;
+        continue;
+      }
       if (character === "{") depth += 1;
       else if (character === "}") depth -= 1;
       else if (character === '"' && depth === 0) return index + 1;
@@ -117,11 +121,22 @@ function valueEnd(source: string, start: number, close: string): number {
 function directiveEnd(source: string, open: number): number {
   if (source[open] === "{") return closeBrace(source, open);
   let depth = 0;
+  let inQuote = false;
   for (let index = open + 1; index < source.length; index += 1) {
     const character = source[index];
-    if (character === "{") depth += 1;
+    if (character === "\\") {
+      index += 1;
+      continue;
+    }
+    if (inQuote) {
+      if (character === '"') inQuote = false;
+      continue;
+    }
+    if (character === '"' && depth === 0) inQuote = true;
+    else if (character === "{") depth += 1;
     else if (character === "}") depth -= 1;
     else if (character === ")" && depth === 0) return index;
+    if (depth < 0) return -1;
   }
   return -1;
 }

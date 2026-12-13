@@ -86,9 +86,11 @@ export function normalizeDoi(value: string | undefined): string | undefined {
 export function normalizeArxivId(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const text = value.trim();
-  const explicit = /(?:arxiv:\s*|arxiv\.org\/(?:abs|pdf)\/)([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?/i.exec(text)?.[1]
-    ?? /\b([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?\b/i.exec(text)?.[1];
-  return explicit?.toLowerCase();
+  const explicit = /(?:arxiv:\s*|arxiv\.org\/(?:abs|pdf|html)\/|10\.48550\/arxiv\.)([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?/i.exec(text)?.[1];
+  if (explicit) return explicit.toLowerCase();
+  if (/(?:^|\/\/|doi\.org\/|doi:\s*)10\.\d{4,9}\//i.test(text)) return undefined;
+  const bare = /\b([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?\b/i.exec(text)?.[1];
+  return bare?.toLowerCase();
 }
 
 function splitAuthors(value: string): string[] {

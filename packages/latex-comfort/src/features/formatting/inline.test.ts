@@ -131,4 +131,18 @@ describe("toggleLatexInline", () => {
       selections: [selection(2)],
     });
   });
+
+  it("deduplicates unwrap edits when multiple cursors sit inside the same command", () => {
+    const source = "\\textbf{foo bar}";
+    const result = toggleLatexInline(
+      source,
+      [selection(8, 11), selection(12, 15)],
+      "bold",
+    );
+    expect(result.edits).toEqual([
+      { start: 0, end: 8, insert: "" },
+      { start: 15, end: 16, insert: "" },
+    ]);
+    expect(textAfter(source, result)).toBe("foo bar");
+  });
 });

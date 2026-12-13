@@ -119,17 +119,20 @@
       {
         "command": "latexComfort.papers.refresh",
         "title": "Refresh Papers",
-        "category": "LaTeX Comfort"
+        "category": "LaTeX Comfort",
+        "icon": "$(refresh)"
       },
       {
         "command": "latexComfort.papers.search",
         "title": "Search Papers",
-        "category": "LaTeX Comfort"
+        "category": "LaTeX Comfort",
+        "icon": "$(search)"
       },
       {
         "command": "latexComfort.papers.insertCitation",
         "title": "Insert Citation",
-        "category": "LaTeX Comfort"
+        "category": "LaTeX Comfort",
+        "icon": "$(quote)"
       },
       {
         "command": "latexComfort.papers.openEntry",

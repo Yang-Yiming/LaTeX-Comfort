@@ -27,7 +27,7 @@ export class WordCountStatusController implements vscode.Disposable {
       this,
       vscode.window.onDidChangeActiveTextEditor(() => this.refresh()),
       vscode.window.onDidChangeTextEditorSelection((event) => {
-        if (event.textEditor === vscode.window.activeTextEditor) this.refresh();
+        if (event.textEditor === vscode.window.activeTextEditor) this.scheduleRefresh();
       }),
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.document === vscode.window.activeTextEditor?.document) this.scheduleRefresh();

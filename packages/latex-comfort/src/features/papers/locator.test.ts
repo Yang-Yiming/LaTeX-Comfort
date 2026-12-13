@@ -10,10 +10,11 @@ describe("bibliography locator", () => {
   it("ignores comments and optional biblatex arguments", () => {
     const source = [
       "% \\bibliography{commented}",
+      "\\bibliography{main}\\\\% \\bibliography{after_linebreak}",
       "\\addbibresource[location=local]{library/references.bib}",
     ].join("\n");
 
-    expect(bibliographyReferences(source)).toEqual(["library/references.bib"]);
+    expect(bibliographyReferences(source)).toEqual(["main", "library/references.bib"]);
   });
 
   it("prefers configuration, then the active document, then a single bib file", () => {

@@ -81,8 +81,6 @@ export const LATEX_SYMBOLS: readonly LatexSymbol[] = [
   symbol("bigotimes", "large tensor product", "Operators"),
   symbol("bigodot", "large circled dot", "Operators"),
   symbol("biguplus", "large multiset union", "Operators"),
-  symbol("plus", "plus sign", "Operators", ["arithmetic", "addition"]),
-  symbol("minus", "minus sign", "Operators", ["arithmetic", "subtraction"]),
   symbol("times", "multiplication sign", "Operators", ["arithmetic", "multiply"]),
   symbol("div", "division sign", "Operators", ["arithmetic", "divide"]),
   symbol("cdot", "centered dot", "Operators", ["multiplication"]),

@@ -32,6 +32,7 @@ function isCommentedAt(source: string, offset: number): boolean {
 export function refCompletionContext(before: string): RefCompletionContext | null {
   const match = REF_AT_END.exec(before);
   if (!match || isCommentedAt(before, match.index)) return null;
+  if (match[1]?.toLowerCase() === "href") return null;
 
   const content = match[2] ?? "";
   const comma = content.lastIndexOf(",");

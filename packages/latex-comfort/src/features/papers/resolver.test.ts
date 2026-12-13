@@ -145,4 +145,28 @@ describe("reference resolution", () => {
 
     expect(result.bibtex).toContain("Pixels \\& Words: 100\\% Coverage");
   });
+
+  it("detects commented BibTeX, arXiv html URLs, and falls back on DataCite arXiv 404", async () => {
+    expect(detectReferenceInput("% exported\n@article{key, title={T}}")).toBe("bibtex");
+    expect(detectReferenceInput("https://arxiv.org/html/2401.12345v2")).toBe("arxiv");
+    expect(detectReferenceInput("10.48550/arXiv.1706.03762")).toBe("doi");
+
+    const errorFeed = `<feed><entry><id>https://arxiv.org/api/errors#incorrect_id_format</id><title>Error</title></entry></feed>`;
+    await expect(resolveReference("10.48550/arXiv.1706.03762", {
+      fetch: async (input) => String(input).includes("crossref.org")
+        ? new Response("", { status: 404 })
+        : new Response(errorFeed, { status: 200 }),
+      signal,
+    })).rejects.toThrow(/did not find/i);
+  });
+
+  it("escapes braces and dollar signs in generated arXiv BibTeX", async () => {
+    const atom = `<feed><entry><id>http://arxiv.org/abs/2401.00001</id><published>2024-01-01T00:00:00Z</published><title>Pixels &amp; {Unbalanced} $100 Coverage</title><author><name>Ada Lovelace</name></author></entry></feed>`;
+    const result = await resolveReference("2401.00001", {
+      fetch: async () => new Response(atom, { status: 200 }),
+      signal,
+    });
+
+    expect(result.bibtex).toContain("Pixels \\& \\{Unbalanced\\} \\$100 Coverage");
+  });
 });

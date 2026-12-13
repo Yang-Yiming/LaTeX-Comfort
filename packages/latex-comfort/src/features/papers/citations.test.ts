@@ -25,6 +25,15 @@ describe("citation completion context", () => {
   it("ignores text outside a citation command", () => {
     expect(citationCompletionContext("Attention is all you need")).toBeNull();
   });
+
+  it("ignores commented citation commands and handles trailing spaces in replaceFrom", () => {
+    expect(citationCompletionContext("% \\cite{atten")).toBeNull();
+    expect(citationCompletionContext("See \\cite{ smi ")).toEqual({
+      query: "smi",
+      replaceFrom: 11,
+      existingKeys: new Set(),
+    });
+  });
 });
 
 describe("citation keys", () => {

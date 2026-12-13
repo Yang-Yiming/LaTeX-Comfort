@@ -29,12 +29,13 @@ function commentedAt(source: string, offset: number): boolean {
 
 export function citationCompletionContext(before: string): CitationCompletion | null {
   const match = CITE_AT_END.exec(before);
-  if (!match) return null;
+  if (!match || commentedAt(before, match.index)) return null;
   const content = match[2] ?? "";
   const comma = content.lastIndexOf(",");
   const segmentStart = comma + 1;
   const raw = content.slice(segmentStart);
-  const query = raw.trim();
+  const trimmedStart = raw.trimStart();
+  const query = trimmedStart.trim();
   const existingKeys = new Set(
     content
       .slice(0, segmentStart)
@@ -44,7 +45,7 @@ export function citationCompletionContext(before: string): CitationCompletion | 
   );
   return {
     query,
-    replaceFrom: before.length - query.length,
+    replaceFrom: before.length - trimmedStart.length,
     existingKeys,
   };
 }

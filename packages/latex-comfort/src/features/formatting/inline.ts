@@ -136,16 +136,20 @@ export function toggleLatexInline(
   }).sort((a, b) => a.selected.start - b.selected.start || a.selected.end - b.selected.end);
 
   let previousEnd = -1;
+  const unwrappedGroups = new Set<number>();
   for (const { index, selected } of candidates) {
     if (selected.start < previousEnd) continue;
     previousEnd = selected.end;
     const group = enclosingGroup(groups, selected);
     if (!group && overlapsGroup(groups, selected)) continue;
     if (group) {
-      const actionEdits = [
-        { start: group.start, end: group.contentStart, insert: "" },
-        { start: group.contentEnd, end: group.end, insert: "" },
-      ];
+      const actionEdits = unwrappedGroups.has(group.start)
+        ? []
+        : [
+            { start: group.start, end: group.contentStart, insert: "" },
+            { start: group.contentEnd, end: group.end, insert: "" },
+          ];
+      unwrappedGroups.add(group.start);
       edits.push(...actionEdits);
       actions.set(index, {
         kind: "unwrap",
