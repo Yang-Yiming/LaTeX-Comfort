@@ -90,9 +90,17 @@ export class CompileProblemsController implements vscode.Disposable {
     }
     const status = compileProblemStatus(this.problems);
     if (!status) {
+      this.statusBar.backgroundColor = undefined;
       this.statusBar.hide();
       return;
     }
+    const errors = this.problems.filter((problem) => problem.severity === "error").length;
+    const warnings = this.problems.length - errors;
+    this.statusBar.backgroundColor = errors > 0
+      ? new vscode.ThemeColor("statusBarItem.errorBackground")
+      : warnings > 0
+        ? new vscode.ThemeColor("statusBarItem.warningBackground")
+        : undefined;
     this.statusBar.text = status.text;
     this.statusBar.tooltip = status.tooltip;
     this.statusBar.show();

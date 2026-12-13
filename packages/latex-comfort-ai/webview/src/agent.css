@@ -59,6 +59,12 @@ body.vscode-high-contrast {
   --agent-starter-amber: #f2b65e;
 }
 
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --agent-border: var(--vscode-contrastBorder, currentColor);
+  --agent-border-strong: var(--vscode-contrastBorder, currentColor);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -1173,6 +1179,10 @@ summary:focus-visible {
   outline: 0;
   outline-offset: 0;
   box-shadow: none;
+}
+
+.lattice-composer-surface:focus-within {
+  border-color: var(--vscode-focusBorder);
 }
 
 .lattice-composer-editor-row textarea::placeholder {
