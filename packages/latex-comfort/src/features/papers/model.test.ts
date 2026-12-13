@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPaperRecords, findDuplicate, normalizeArxivId, type PaperRecord } from "./model";
+import { buildPaperRecords, findDuplicate, findDuplicateMatch, normalizeArxivId, type PaperRecord } from "./model";
 
 function paper(overrides: Partial<PaperRecord> = {}): PaperRecord {
   return {
@@ -86,5 +86,22 @@ describe("paper model", () => {
     expect(normalizeArxivId("https://doi.org/10.1016/j.artint.2020.10345")).toBeUndefined();
     expect(normalizeArxivId("10.48550/arXiv.1706.03762")).toBe("1706.03762");
     expect(normalizeArxivId("https://arxiv.org/html/2401.12345v1")).toBe("2401.12345");
+  });
+
+  it("returns duplicate match reasons and keeps valid entries on partial parse errors", () => {
+    const existing = paper({ doi: "10.1/x", arxivId: "2401.00001", title: "A", year: "2024" });
+    expect(findDuplicateMatch([existing], { doi: "10.1/x" })?.reason).toBe("doi");
+    expect(findDuplicateMatch([existing], { arxivId: "2401.00001" })?.reason).toBe("arxiv");
+    expect(findDuplicateMatch([existing], { key: "paper" })?.reason).toBe("key");
+    expect(findDuplicateMatch([existing], { title: "a", year: "2024" })?.reason).toBe("title-year");
+
+    const index = buildPaperRecords(
+      "refs.bib",
+      "@article{ok1, title={Valid One}, abstract={Summary text}}\n@article{bad, title={Oops\n@article{ok2, title={Valid Two}}\n",
+    );
+    expect(index.errors).toHaveLength(1);
+    expect(index.papers.map((p) => p.key)).toEqual(["ok1", "ok2"]);
+    expect(index.papers[0]?.abstract).toBe("Summary text");
+    expect(index.papers[0]?.rawBibtex).toContain("@article{ok1");
   });
 });

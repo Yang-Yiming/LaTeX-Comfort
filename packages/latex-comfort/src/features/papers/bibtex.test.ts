@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryField, parseBibliography } from "./bibtex";
+import { entryField, parseBibliography, parseBibliographyLenient } from "./bibtex";
 
 describe("parseBibliography", () => {
   it("reads braced and quoted fields with source lines", () => {
@@ -47,5 +47,16 @@ describe("parseBibliography", () => {
     expect(parsed.error).toBeNull();
     expect(parsed.document?.macros.get("venue")).toBe('"Proc. (Workshop) 2024"');
     expect(parsed.document?.entries[0]?.key).toBe("muller2024");
+  });
+
+  it("recovers valid entries around malformed entries in lenient mode", () => {
+    const source = [
+      '@article{first, title={First}}',
+      '@article{broken, title={Missing close',
+      '@article{second, title={Second}}',
+    ].join("\n");
+    const parsed = parseBibliographyLenient(source);
+    expect(parsed.entries.map((entry) => entry.key)).toEqual(["first", "second"]);
+    expect(parsed.errors).toEqual([{ reason: "unclosed", line: 2, key: "broken" }]);
   });
 });
