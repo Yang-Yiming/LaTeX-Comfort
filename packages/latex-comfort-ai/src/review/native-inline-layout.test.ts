@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptLensTitle,
   hunkHoverMarkdown,
+  inlineChangePreview,
   rangeWithinSelection,
 } from "./native-inline-layout";
 
@@ -46,16 +47,19 @@ describe("native inline layout", () => {
     expect(acceptLensTitle(0, 8)).toBe("$(circle-slash) No changes selected");
   });
 
-  it("builds a trusted hover action for one change", () => {
+  it("builds a trusted hover action with optional diff preview", () => {
     const markdown = hunkHoverMarkdown(
       2,
       8,
       true,
       "latexComfort.ai.review.toggleHunk",
+      { deleted: "old text", insert: "new text" },
     );
 
     expect(markdown).toContain("**Change 3 of 8**");
+    expect(markdown).toContain("~~old text~~ → **new text**");
     expect(markdown).toContain("Skip this change");
     expect(markdown).toContain("command:latexComfort.ai.review.toggleHunk?%5B2%2Cfalse%5D");
+    expect(inlineChangePreview("  hello\n  world  ")).toBe("→ hello world");
   });
 });

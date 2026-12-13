@@ -360,4 +360,91 @@ describe("AgentPanelController", () => {
       ),
     ).toEqual([false]);
   });
+
+  it("advances entry ids when reopening a local thread and persists resumed remote sessions", async () => {
+    const saved: Array<{ id: string; sessionId?: string }> = [];
+    const threadStore = {
+      list: vi.fn(async () => [
+        {
+          id: "local-1",
+          agentId: "opencode" as const,
+          workspacePath: "/work",
+          title: "Saved thread",
+          createdAt: 1,
+          updatedAt: 2,
+          entries: [
+            { id: "user-1", type: "user" as const, text: "First question", timestamp: 1 },
+            { id: "assistant-1", type: "assistant" as const, text: "First answer", streaming: false, timestamp: 2 },
+          ],
+          turns: [],
+        },
+      ]),
+      load: vi.fn(async (id: string) =>
+        id === "local-1"
+          ? {
+              id: "local-1",
+              agentId: "opencode" as const,
+              workspacePath: "/work",
+              title: "Saved thread",
+              createdAt: 1,
+              updatedAt: 2,
+              entries: [
+                { id: "user-1", type: "user" as const, text: "First question", timestamp: 1 },
+                { id: "assistant-1", type: "assistant" as const, text: "First answer", streaming: false, timestamp: 2 },
+              ],
+              turns: [],
+            }
+          : undefined,
+      ),
+      save: vi.fn(async (thread: { id: string; sessionId?: string }) => {
+        if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(thread.id)) {
+          throw new Error("Invalid agent thread id.");
+        }
+        saved.push({ id: thread.id, sessionId: thread.sessionId });
+      }),
+      delete: vi.fn(async () => undefined),
+    };
+
+    const createRuntime = vi.fn(
+      async (deps: {
+        resumeSessionId?: string;
+        onEvent(event: { type: "text"; text: string }): void;
+      }) => {
+        const base = runtime({
+          listSessions: vi.fn(async () => [
+            { sessionId: "remote-xyz", cwd: "/work", title: "Remote work" },
+          ]),
+        });
+        return {
+          ...base,
+          start: vi.fn(async () => ({
+            ...(await base.start()),
+            sessionId: deps.resumeSessionId ?? "session-1",
+          })),
+          prompt: vi.fn(async () => {
+            deps.onEvent({ type: "text", text: "Follow-up reply" });
+          }),
+        };
+      },
+    );
+
+    const { instance } = controller(runtime(), { createRuntime, threadStore });
+    await instance.openThread("local-1");
+    await instance.submit("Second question");
+
+    const entries = instance.snapshot().entries;
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "user-1",
+      "assistant-1",
+      "user-2",
+      "assistant-2",
+    ]);
+    expect(entries[1]).toMatchObject({ text: "First answer" });
+    expect(entries[3]).toMatchObject({ text: "Follow-up reply" });
+
+    await instance.openThread("remote:remote-xyz");
+    await instance.submit("Continue remote");
+    expect(saved.at(-1)?.id).not.toContain(":");
+    expect(saved.at(-1)?.sessionId).toBe("remote-xyz");
+  });
 });

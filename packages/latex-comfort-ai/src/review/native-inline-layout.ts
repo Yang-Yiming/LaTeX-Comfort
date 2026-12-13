@@ -37,13 +37,33 @@ export function acceptLensTitle(selected: number, total: number): string {
   return `$(check) Accept ${selected} of ${total}`;
 }
 
+function compactPreview(text: string, maxLength = 60): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= maxLength) return singleLine;
+  return `${singleLine.slice(0, maxLength - 1)}…`;
+}
+
+export function inlineChangePreview(insert: string): string | undefined {
+  const compact = compactPreview(insert);
+  return compact ? `→ ${compact}` : undefined;
+}
+
 export function hunkHoverMarkdown(
   id: number,
   total: number,
   accepted: boolean,
   commandId: string,
+  change?: { deleted: string; insert: string },
 ): string {
   const action = accepted ? "Skip this change" : "Use this change";
   const argumentsJson = encodeURIComponent(JSON.stringify([id, !accepted]));
-  return `**Change ${id + 1} of ${total}**\n\n[${action}](command:${commandId}?${argumentsJson})`;
+  const parts = [`**Change ${id + 1} of ${total}**`];
+  if (change) {
+    const del = change.deleted ? `~~${compactPreview(change.deleted, 120)}~~` : "";
+    const ins = change.insert ? `**${compactPreview(change.insert, 120)}**` : "";
+    const line = [del, ins].filter(Boolean).join(" → ");
+    if (line) parts.push(line);
+  }
+  parts.push(`[${action}](command:${commandId}?${argumentsJson})`);
+  return parts.join("\n\n");
 }

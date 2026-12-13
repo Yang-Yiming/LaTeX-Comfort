@@ -10,7 +10,7 @@ function safeHref(value: string): string | undefined {
 }
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w\\])__[^_\n]+__(?!\w)|~~[^~\n]+~~|\*[^*\n]+\*|(?<![\w\\])_[^_\n]+_(?!\w)|\[[^\]\n]+\]\([^)]+\))/g;
+  const pattern = /(`[^`\n]+`|\$(?:\\.|[^$\n])+\$|\*\*[^*\n]+\*\*|(?<![\w\\])__[^_\n]+__(?!\w)|~~[^~\n]+~~|(?<![\\\w])\*[^*\n]+\*(?!\w)|(?<![\w\\])_[^_\n]+_(?!\w)|\[[^\]\n]+\]\([^)]+\))/g;
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
@@ -21,6 +21,8 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     const key = `${keyPrefix}:${index++}`;
     if (token.startsWith("`") && token.endsWith("`")) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("$") && token.endsWith("$")) {
+      nodes.push(token);
     } else if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(<strong key={key}>{renderInline(token.slice(2, -2), key)}</strong>);
     } else if (token.startsWith("__") && token.endsWith("__")) {
@@ -88,7 +90,7 @@ function renderBlocks(lines: string[], keyPrefix: string): ReactNode[] {
       continue;
     }
     const key = `${keyPrefix}:block:${block++}`;
-    const fence = /^```([^\s]*)\s*$/.exec(line);
+    const fence = /^```([^\s]*).*$/.exec(line);
     if (fence) {
       const code: string[] = [];
       index += 1;

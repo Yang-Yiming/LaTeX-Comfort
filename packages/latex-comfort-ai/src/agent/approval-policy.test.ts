@@ -69,6 +69,15 @@ describe("decidePermission", () => {
     }
   });
 
+  it("asks before reading outside the workspace even in approval-required or auto", () => {
+    expect(
+      decidePermission(request("read", "/outside/.ssh/id_rsa"), "approval-required", "/work"),
+    ).toEqual({ type: "ask" });
+    expect(
+      decidePermission(request("read", "/outside/.ssh/id_rsa"), "auto", "/work"),
+    ).toEqual({ type: "ask" });
+  });
+
   it("falls back to asking when no allow option exists", () => {
     const bare = {
       ...request("read"),

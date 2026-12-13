@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import nodePath from "node:path";
 import type {
   AgentApprovalMode,
@@ -11,11 +12,30 @@ export type PermissionDecision =
   | { type: "reject"; optionId: string }
   | { type: "ask" };
 
+function resolveRealPath(target: string): string {
+  const normalized = nodePath.resolve(target);
+  const missing: string[] = [];
+  let current = normalized;
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return missing.length ? nodePath.join(real, ...missing.reverse()) : real;
+    } catch {
+      const parent = nodePath.dirname(current);
+      if (parent === current) return normalized;
+      missing.push(nodePath.basename(current));
+      current = parent;
+    }
+  }
+}
+
 function pathInside(root: string, candidate: string): boolean {
+  const realRoot = resolveRealPath(root);
   const absolute = nodePath.isAbsolute(candidate)
     ? nodePath.normalize(candidate)
     : nodePath.resolve(root, candidate);
-  const relative = nodePath.relative(root, absolute);
+  const realCandidate = resolveRealPath(absolute);
+  const relative = nodePath.relative(realRoot, realCandidate);
   return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
 }
 
@@ -62,8 +82,15 @@ export function decidePermission(
   if (mode === "full-access") return allow();
 
   const kind = request.toolKind;
-  if (kind === "read" || kind === "search" || kind === "think") {
+  if (kind === "think") {
     return allow();
+  }
+  if (kind === "read" || kind === "search") {
+    const paths = affectedPaths(request, request.diffs ?? []);
+    if (paths.length === 0 || allInsideWorkspace(request, workspaceRoot)) {
+      return allow();
+    }
+    return { type: "ask" };
   }
 
   if (mode === "approval-required") return { type: "ask" };

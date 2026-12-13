@@ -488,16 +488,50 @@ export class InteractiveAcpSession {
       },
     );
 
+    let stopped = false;
+    let hasError = false;
+    let promptError: unknown;
+    let wakeWaiter: (() => void) | undefined;
+
+    void response.then(
+      () => {
+        stopped = true;
+        wakeWaiter?.();
+      },
+      (error: unknown) => {
+        promptError = error;
+        hasError = true;
+        stopped = true;
+        wakeWaiter?.();
+      },
+    );
+
     for (;;) {
-      const next = await this.nextUpdateOrStop(response);
-      if (next.kind === "stop") {
-        while (this.updateQueue.length > 0) {
-          const update = this.updateQueue.shift();
-          if (update) this.applyUpdate(update);
-        }
-        break;
+      while (this.updateQueue.length > 0) {
+        const update = this.updateQueue.shift();
+        if (update) this.applyUpdate(update);
       }
-      this.applyUpdate(next.update);
+      if (hasError) throw promptError;
+      if (stopped) break;
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const waiter: UpdateWaiter = {
+          accept: (update) => {
+            this.updateQueue.push(update);
+            finish();
+          },
+        };
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          wakeWaiter = undefined;
+          const index = this.updateWaiters.indexOf(waiter);
+          if (index >= 0) this.updateWaiters.splice(index, 1);
+          resolve();
+        };
+        wakeWaiter = finish;
+        this.updateWaiters.push(waiter);
+      });
     }
     await response;
   }
@@ -574,46 +608,6 @@ export class InteractiveAcpSession {
       return;
     }
     this.updateQueue.push(update);
-  }
-
-  private nextUpdateOrStop(
-    response: Promise<acp.PromptResponse>,
-  ): Promise<
-    | { kind: "update"; update: acp.SessionUpdate }
-    | { kind: "stop" }
-  > {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const settle = (
-        value:
-          | { kind: "update"; update: acp.SessionUpdate }
-          | { kind: "stop" },
-      ) => {
-        if (settled) return;
-        settled = true;
-        resolve(value);
-      };
-      const waiter: UpdateWaiter = {
-        accept: (update) => settle({ kind: "update", update }),
-      };
-      this.updateWaiters.push(waiter);
-      void response.then(
-        () => {
-          if (!settled) {
-            const index = this.updateWaiters.indexOf(waiter);
-            if (index >= 0) this.updateWaiters.splice(index, 1);
-          }
-          settle({ kind: "stop" });
-        },
-        (error: unknown) => {
-          if (!settled) {
-            const index = this.updateWaiters.indexOf(waiter);
-            if (index >= 0) this.updateWaiters.splice(index, 1);
-          }
-          reject(error);
-        },
-      );
-    });
   }
 
   private async authenticate(): Promise<void> {

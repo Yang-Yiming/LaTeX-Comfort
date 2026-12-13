@@ -369,6 +369,9 @@ export class AgentCheckpointService
   }
 
   private manifestPath(turnId: string): string {
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(turnId)) {
+      throw new Error(`Invalid checkpoint turn id: ${turnId}`);
+    }
     return nodePath.join(this.checkpointsDirectory, `${turnId}.json`);
   }
 

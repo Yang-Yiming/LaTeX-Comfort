@@ -3,6 +3,7 @@ import type { Hunk, TextRange } from "@latex-comfort/shared";
 import {
   acceptLensTitle,
   hunkHoverMarkdown,
+  inlineChangePreview,
   rangeWithinSelection,
 } from "./native-inline-layout";
 import type { ReviewAction, ReviewViewState } from "./state";
@@ -41,6 +42,7 @@ export class NativeInlineSurface implements ReviewSurface {
   private readonly disposables: vscode.Disposable[];
   private loadingStatus: vscode.Disposable | undefined;
   private lastError: string | undefined;
+  private lastEditorUri: string | undefined;
 
   constructor(private readonly dispatch: (action: ReviewAction) => void) {
     this.disposables = [
@@ -83,17 +85,8 @@ export class NativeInlineSurface implements ReviewSurface {
   }
 
   private apply(): void {
-    const editor = this.editor();
-    if (!editor) {
-      this.codeLens.clear();
-      if (this.state.status !== "idle" && this.state.status !== "error") {
-        this.dispatch({ type: "openSidebar" });
-      }
-      return;
-    }
-
     if (this.state.status === "error") {
-      this.clearDecorations(editor);
+      this.clearDecorations();
       this.codeLens.clear();
       this.loadingStatus?.dispose();
       this.loadingStatus = undefined;
@@ -103,6 +96,16 @@ export class NativeInlineSurface implements ReviewSurface {
       }
       return;
     }
+
+    const editor = this.editor();
+    if (!editor) {
+      this.codeLens.clear();
+      if (this.state.status !== "idle") {
+        this.dispatch({ type: "openSidebar" });
+      }
+      return;
+    }
+    this.lastEditorUri = editor.document.uri.toString();
 
     if (this.state.status === "idle" || this.state.status === "loading") {
       this.clearDecorations(editor);
@@ -132,17 +135,28 @@ export class NativeInlineSurface implements ReviewSurface {
 
     for (const hunk of review.hunks) {
       const accepted = selected.has(hunk.id);
+      const deleted = review.original.slice(hunk.from, hunk.to);
       const hoverMessage = new vscode.MarkdownString(
         hunkHoverMarkdown(
           hunk.id,
           review.hunks.length,
           accepted,
           COMMAND.toggleHunk,
+          { deleted, insert: hunk.insert },
         ),
       );
       hoverMessage.isTrusted = true;
 
-      const deleted = review.original.slice(hunk.from, hunk.to);
+      const preview = accepted ? inlineChangePreview(hunk.insert) : undefined;
+      const afterPreview = preview
+        ? {
+            after: {
+              contentText: ` ${preview}`,
+              color: new vscode.ThemeColor("editorCodeLens.foreground"),
+            },
+          }
+        : undefined;
+
       if (deleted) {
         const range = toVscodeRange(
           rangeWithinSelection(
@@ -152,11 +166,16 @@ export class NativeInlineSurface implements ReviewSurface {
             hunk.to,
           ),
         );
-        (accepted ? removed : rejected).push({ range, hoverMessage });
+        (accepted ? removed : rejected).push({
+          range,
+          hoverMessage,
+          ...(afterPreview ? { renderOptions: afterPreview } : {}),
+        });
       } else if (hunk.insert) {
-        const option = {
+        const option: vscode.DecorationOptions = {
           range: insertionAnchor(review.original, context.range, hunk),
           hoverMessage,
+          ...(afterPreview ? { renderOptions: afterPreview } : {}),
         };
         (accepted ? inserted : rejectedInsertions).push(option);
       }
@@ -170,7 +189,13 @@ export class NativeInlineSurface implements ReviewSurface {
   }
 
   private clearDecorations(editor?: vscode.TextEditor): void {
-    const target = editor ?? this.editor();
+    const target = editor ?? this.editor() ?? (
+      this.lastEditorUri
+        ? vscode.window.visibleTextEditors.find(
+            (candidate) => candidate.document.uri.toString() === this.lastEditorUri,
+          )
+        : undefined
+    );
     if (!target) return;
     target.setDecorations(this.removedDecoration, []);
     target.setDecorations(this.rejectedDecoration, []);

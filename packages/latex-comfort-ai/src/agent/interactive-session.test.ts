@@ -314,4 +314,45 @@ describe("InteractiveAcpSession", () => {
     expect(started.configOptions[0]?.currentValue).toBe("provider/current");
     expect(updated[0]?.currentValue).toBe("provider/next");
   });
+
+  it("delivers back-to-back streaming updates in strict FIFO order", async () => {
+    const chunks: string[] = [];
+    const fakeAgent = acp
+      .agent({ name: "fifo-agent" })
+      .onRequest(acp.methods.agent.initialize, () => ({
+        protocolVersion: acp.PROTOCOL_VERSION,
+      }))
+      .onRequest(acp.methods.agent.session.new, () => ({
+        sessionId: "session-fifo",
+      }))
+      .onRequest(acp.methods.agent.session.prompt, async ({ client, params }) => {
+        for (const text of ["one ", "two ", "three"]) {
+          await client.notify(acp.methods.client.session.update, {
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              messageId: "m1",
+              content: { type: "text", text },
+            },
+          });
+        }
+        return { stopReason: "end_turn" };
+      });
+
+    const session = new InteractiveAcpSession({
+      target: fakeAgent,
+      agentId: "opencode",
+      cwd: "/workspace",
+      onEvent: (event) => {
+        if (event.type === "text") chunks.push(event.text);
+      },
+      requestPermission: async () => undefined,
+    });
+
+    await session.start();
+    await session.prompt("Stream");
+    await session.dispose();
+
+    expect(chunks).toEqual(["one ", "two ", "three"]);
+  });
 });
