@@ -160,6 +160,21 @@
         "title": "Filter Papers",
         "category": "LaTeX Comfort",
         "icon": "$(filter)"
+      },
+      {
+        "command": "latexComfort.tables.pasteFromClipboard",
+        "title": "Paste Table as LaTeX",
+        "category": "LaTeX Comfort"
+      },
+      {
+        "command": "latexComfort.tables.importFile",
+        "title": "Import CSV/TSV Table…",
+        "category": "LaTeX Comfort"
+      },
+      {
+        "command": "latexComfort.preflight.run",
+        "title": "Run Submission Preflight",
+        "category": "LaTeX Comfort"
       }
     ],
     "keybindings": [
@@ -219,6 +234,16 @@
           "type": "boolean",
           "default": true,
           "description": "Show the live word count for the active LaTeX file or selection."
+        },
+        "latexComfort.figures.directory": {
+          "type": "string",
+          "default": "figures",
+          "description": "Workspace-relative directory where pasted or dropped figure images are saved."
+        },
+        "latexComfort.figures.width": {
+          "type": "string",
+          "default": "0.8\\linewidth",
+          "description": "Default \\includegraphics width used when pasting or dropping an image."
         }
       }
     },
@@ -291,6 +316,14 @@
         {
           "command": "latexComfort.toggleIffalse",
           "group": "4_comment@1"
+        },
+        {
+          "command": "latexComfort.tables.pasteFromClipboard",
+          "group": "5_insert@1"
+        },
+        {
+          "command": "latexComfort.tables.importFile",
+          "group": "5_insert@2"
         }
       ],
       "view/title": [
@@ -337,6 +370,15 @@
         },
         {
           "command": "latexComfort.papers.selectBibliography"
+        },
+        {
+          "command": "latexComfort.tables.pasteFromClipboard"
+        },
+        {
+          "command": "latexComfort.tables.importFile"
+        },
+        {
+          "command": "latexComfort.preflight.run"
         }
       ]
     }
