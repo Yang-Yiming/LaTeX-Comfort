@@ -141,10 +141,24 @@ function directiveEnd(source: string, open: number): number {
   return -1;
 }
 
-export function parseBibliography(source: string): BibParse {
+export type BibLenientParse = {
+  entries: BibEntry[];
+  macros: Map<string, string>;
+  errors: BibParseError[];
+};
+
+function nextEntryOffset(source: string, after: number): number {
+  const next = source.indexOf("\n@", after);
+  return next === -1 ? source.length : next + 1;
+}
+
+function scanBibliography(source: string, lenient: true): BibLenientParse;
+function scanBibliography(source: string, lenient: false): BibParse;
+function scanBibliography(source: string, lenient: boolean): BibParse | BibLenientParse {
   const starts = lineStarts(source);
   const entries: BibEntry[] = [];
   const macros = new Map<string, string>();
+  const errors: BibParseError[] = [];
   let index = 0;
 
   while (index < source.length) {
@@ -175,7 +189,13 @@ export function parseBibliography(source: string): BibParse {
 
     if (kind === "comment" || kind === "preamble" || kind === "string") {
       const end = directiveEnd(source, open);
-      if (end === -1) return { document: null, error: { reason: "unclosed", line } };
+      if (end === -1) {
+        const error: BibParseError = { reason: "unclosed", line };
+        if (!lenient) return { document: null, error };
+        errors.push(error);
+        index = nextEntryOffset(source, from + 1);
+        continue;
+      }
       if (kind === "string") {
         const nameFrom = skipGap(source, open + 1);
         let nameTo = nameFrom;
@@ -197,7 +217,11 @@ export function parseBibliography(source: string): BibParse {
     let keyTo = keyFrom;
     while (keyTo < source.length && !isSpace(source[keyTo]) && !",{}()".includes(source[keyTo]!)) keyTo += 1;
     if (keyTo === keyFrom || source[keyTo] === "=" || source.slice(keyFrom, keyTo).includes("=")) {
-      return { document: null, error: { reason: "missing-key", line } };
+      const error: BibParseError = { reason: "missing-key", line };
+      if (!lenient) return { document: null, error };
+      errors.push(error);
+      index = nextEntryOffset(source, from + 1);
+      continue;
     }
 
     const key = source.slice(keyFrom, keyTo);
@@ -239,13 +263,27 @@ export function parseBibliography(source: string): BibParse {
     }
 
     if (failed !== null) {
-      return { document: null, error: { reason: failed, line, key } };
+      const error: BibParseError = { reason: failed, line, key };
+      if (!lenient) return { document: null, error };
+      errors.push(error);
+      index = nextEntryOffset(source, from + 1);
+      continue;
     }
     entries.push({ type, kind, key, from, to: cursor + 1, typeFrom, keyFrom, keyTo, fields, trailingComma, line });
     index = cursor + 1;
   }
 
-  return { document: { entries, macros }, error: null };
+  return lenient
+    ? { entries, macros, errors }
+    : { document: { entries, macros }, error: null };
+}
+
+export function parseBibliography(source: string): BibParse {
+  return scanBibliography(source, false);
+}
+
+export function parseBibliographyLenient(source: string): BibLenientParse {
+  return scanBibliography(source, true);
 }
 
 function valueParts(raw: string): string[] {

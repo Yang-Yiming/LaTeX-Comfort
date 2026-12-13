@@ -225,18 +225,13 @@
     "views": {
       "explorer": [
         {
+          "type": "webview",
           "id": "latexComfort.papers",
           "name": "Papers",
           "when": "workspaceFolderCount > 0"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "latexComfort.papers",
-        "contents": "No project bibliography found. [Select Bibliography](command:latexComfort.papers.selectBibliography)"
-      }
-    ],
     "menus": {
       "editor/context": [
         {
@@ -305,45 +300,13 @@
           "group": "navigation@1"
         },
         {
-          "command": "latexComfort.papers.filter",
-          "when": "view == latexComfort.papers",
-          "group": "navigation@2"
-        },
-        {
-          "command": "latexComfort.papers.search",
-          "when": "view == latexComfort.papers",
-          "group": "navigation@3"
-        },
-        {
           "command": "latexComfort.papers.selectBibliography",
           "when": "view == latexComfort.papers",
-          "group": "navigation@4"
+          "group": "navigation@2"
         },
         {
           "command": "latexComfort.papers.refresh",
           "when": "view == latexComfort.papers",
-          "group": "navigation@5"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "latexComfort.papers.insertCitation",
-          "when": "view == latexComfort.papers && viewItem == paper",
-          "group": "inline@1"
-        },
-        {
-          "command": "latexComfort.papers.openEntry",
-          "when": "view == latexComfort.papers && viewItem == paper",
-          "group": "navigation@1"
-        },
-        {
-          "command": "latexComfort.papers.copyKey",
-          "when": "view == latexComfort.papers && viewItem == paper",
-          "group": "navigation@2"
-        },
-        {
-          "command": "latexComfort.papers.openLink",
-          "when": "view == latexComfort.papers && viewItem == paper",
           "group": "navigation@3"
         }
       ],

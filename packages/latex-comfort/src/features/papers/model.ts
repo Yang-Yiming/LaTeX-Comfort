@@ -5,7 +5,8 @@
  * Modified for LaTeX Comfort: project-scoped paper records and duplicate identity.
  */
 
-import { entryValues, parseBibliography, type BibParseError } from "./bibtex";
+import { entryValues, parseBibliographyLenient, type BibParseError } from "./bibtex";
+import type { CitationOccurrence } from "./citations";
 
 export type PaperRecord = {
   key: string;
@@ -18,10 +19,14 @@ export type PaperRecord = {
   doi?: string;
   arxivId?: string;
   url?: string;
+  abstract?: string;
+  rawBibtex?: string;
   path: string;
   line: number;
+  bibOrder?: number;
   haystack: string;
   uses?: number;
+  occurrences?: CitationOccurrence[];
 };
 
 export type PaperIndex = {
@@ -145,13 +150,10 @@ function arxivOf(values: Map<string, string>): string | undefined {
 }
 
 export function buildPaperRecords(path: string, source: string): PaperIndex {
-  const parsed = parseBibliography(source);
-  if (!parsed.document) {
-    return { papers: [], errors: [parsed.error], byKey: new Map() };
-  }
+  const parsed = parseBibliographyLenient(source);
 
-  const papers = parsed.document.entries.map((entry): PaperRecord => {
-    const values = entryValues(source, entry, parsed.document.macros);
+  const papers = parsed.entries.map((entry, bibOrder): PaperRecord => {
+    const values = entryValues(source, entry, parsed.macros);
     const title = bibTextToPlain(values.get("title") ?? "") || entry.key;
     const authorsRaw = values.get("author") ?? values.get("editor") ?? "";
     const authors = bibTextToPlain(authorsRaw);
@@ -161,6 +163,8 @@ export function buildPaperRecords(path: string, source: string): PaperIndex {
     const doi = normalizeDoi(values.get("doi"));
     const arxivId = arxivOf(values);
     const url = values.get("url")?.trim();
+    const abstract = bibTextToPlain(values.get("abstract") ?? "");
+    const rawBibtex = source.slice(entry.from, entry.to).trim();
     const haystack = [entry.key, title, authors, authorsRaw, venue, year, doi, arxivId, url]
       .filter(Boolean)
       .join("\n")
@@ -177,8 +181,11 @@ export function buildPaperRecords(path: string, source: string): PaperIndex {
       ...(doi ? { doi } : {}),
       ...(arxivId ? { arxivId } : {}),
       ...(url ? { url } : {}),
+      ...(abstract ? { abstract } : {}),
+      ...(rawBibtex ? { rawBibtex } : {}),
       path,
       line: entry.line,
+      bibOrder,
       haystack,
     };
   });
@@ -190,7 +197,7 @@ export function buildPaperRecords(path: string, source: string): PaperIndex {
 
   return {
     papers,
-    errors: [],
+    errors: parsed.errors,
     byKey: new Map(papers.map((paper) => [paper.key.toLowerCase(), paper])),
   };
 }
@@ -199,19 +206,29 @@ function normalizedTitle(value: string | undefined): string {
   return (value ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-export function findDuplicate(papers: readonly PaperRecord[], candidate: PaperIdentity): PaperRecord | undefined {
+export type DuplicateMatchReason = "doi" | "arxiv" | "key" | "title-year";
+
+export function findDuplicateMatch(
+  papers: readonly PaperRecord[],
+  candidate: PaperIdentity,
+): { paper: PaperRecord; reason: DuplicateMatchReason } | undefined {
   const doi = normalizeDoi(candidate.doi);
   const arxivId = normalizeArxivId(candidate.arxivId);
   const key = candidate.key?.toLowerCase();
   const title = normalizedTitle(candidate.title);
 
   for (const paper of papers) {
-    if (doi && normalizeDoi(paper.doi) === doi) return paper;
-    if (arxivId && normalizeArxivId(paper.arxivId) === arxivId) return paper;
-    if (key && paper.key.toLowerCase() === key) return paper;
+    if (doi && normalizeDoi(paper.doi) === doi) return { paper, reason: "doi" };
+    if (arxivId && normalizeArxivId(paper.arxivId) === arxivId) return { paper, reason: "arxiv" };
+    if (key && paper.key.toLowerCase() === key) return { paper, reason: "key" };
   }
   if (!title || !candidate.year) return undefined;
-  return papers.find((paper) =>
+  const matched = papers.find((paper) =>
     normalizedTitle(paper.title) === title
     && paper.year.trim() === candidate.year!.trim());
+  return matched ? { paper: matched, reason: "title-year" } : undefined;
+}
+
+export function findDuplicate(papers: readonly PaperRecord[], candidate: PaperIdentity): PaperRecord | undefined {
+  return findDuplicateMatch(papers, candidate)?.paper;
 }

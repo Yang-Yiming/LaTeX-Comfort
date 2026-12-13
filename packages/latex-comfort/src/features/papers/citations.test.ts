@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   citationCompletionContext,
   citationKeyAtPosition,
+  citationOccurrences,
   citationUseCounts,
 } from "./citations";
 
@@ -58,6 +59,22 @@ describe("citation keys", () => {
     expect([...citationUseCounts(source)]).toEqual([
       ["vaswani2017attention", 1],
       ["he2016deep", 2],
+    ]);
+  });
+
+  it("collects file, line, and snippet occurrences while skipping nocite", () => {
+    const source = [
+      "Intro \\cite{vaswani2017attention}.",
+      "\\nocite{vaswani2017attention}",
+      "Also see \\citep{he2016deep, vaswani2017attention}.",
+    ].join("\n");
+    const occurrences = citationOccurrences(source, "sections/intro.tex");
+    expect(occurrences.get("vaswani2017attention")).toEqual([
+      { file: "sections/intro.tex", line: 1, snippet: "Intro \\cite{vaswani2017attention}." },
+      { file: "sections/intro.tex", line: 3, snippet: "Also see \\citep{he2016deep, vaswani2017attention}." },
+    ]);
+    expect(occurrences.get("he2016deep")).toEqual([
+      { file: "sections/intro.tex", line: 3, snippet: "Also see \\citep{he2016deep, vaswani2017attention}." },
     ]);
   });
 });

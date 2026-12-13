@@ -1,12 +1,18 @@
+import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import * as vscode from "vscode";
 import { PAPER_COMMANDS } from "@latex-comfort/shared";
 import { addConfirmationText, candidateQuickPick } from "./add-flow";
 import { uniqueCitationKey } from "./citation-key";
-import { citationCompletionContext, citationKeyAtPosition, citationUseCounts } from "./citations";
+import {
+  citationCompletionContext,
+  citationKeyAtPosition,
+  citationOccurrences,
+  type CitationOccurrence,
+} from "./citations";
 import { appendEntryText, citationText, renameBibtexKey } from "./edit";
 import { bibliographyReferences, chooseBibliography } from "./locator";
-import { buildPaperRecords, findDuplicate, type PaperRecord } from "./model";
+import { buildPaperRecords, findDuplicate, findDuplicateMatch, type PaperRecord } from "./model";
 import {
   detectReferenceInput,
   resolveDoi,
@@ -14,8 +20,17 @@ import {
   searchTitleCandidates,
   type ResolvedReference,
   type ResolverDeps,
+  type TitleCandidate,
 } from "./resolver";
-import { paperLinkTarget, paperTreeItem, searchPaperItem } from "./tree";
+import { paperLinkTarget, searchPaperItem } from "./tree";
+import { papersWebviewHtml } from "./webview-html";
+import {
+  parsePapersWebviewMessage,
+  type PaperFilter,
+  type PapersHostMessage,
+  type PaperSort,
+  type PapersWebviewState,
+} from "./webview-protocol";
 
 const VIEW_ID = "latexComfort.papers";
 const CONFIG_SECTION = "latexComfort.papers";
@@ -39,52 +54,34 @@ function isBibDocument(document: vscode.TextDocument): boolean {
   return document.languageId === "bibtex" || /\.bib$/iu.test(path);
 }
 
-type PaperFilter = "all" | "cited" | "uncited";
-
-class PaperTreeItem extends vscode.TreeItem {
-  constructor(
-    readonly paper: PaperRecord,
-    index: number,
-  ) {
-    const row = paperTreeItem(paper, index);
-    super(row.label, vscode.TreeItemCollapsibleState.None);
-    this.description = row.description;
-    this.tooltip = row.tooltip;
-    this.contextValue = row.contextValue;
-    this.iconPath = new vscode.ThemeIcon("book");
-    this.command = {
-      command: row.command.command,
-      title: row.command.title,
-      arguments: row.command.arguments,
-    };
-  }
-}
-
-export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>, vscode.Disposable {
-  private readonly changed = new vscode.EventEmitter<PaperTreeItem | undefined>();
-  readonly onDidChangeTreeData = this.changed.event;
-
-  private treeView: vscode.TreeView<PaperTreeItem> | undefined;
+export class PapersController implements vscode.WebviewViewProvider, vscode.Disposable {
+  private webviewView: vscode.WebviewView | undefined;
   private bibliographyUri: vscode.Uri | undefined;
   private currentFolder: vscode.WorkspaceFolder | undefined;
   private papers: PaperRecord[] = [];
+  private parseErrors: Array<{ line: number; reason: string; key?: string }> = [];
+  private discoveredCount = 0;
+  private status: PapersWebviewState["status"] = "loading";
+  private statusMessage: string | undefined;
   private filter: PaperFilter = "all";
+  private sort: PaperSort = "author";
+  private pendingCandidates = new Map<string, TitleCandidate>();
   private generation = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly workspaceState?: vscode.Memento) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly workspaceState?: vscode.Memento,
+  ) {}
 
   start(): vscode.Disposable[] {
-    this.treeView = vscode.window.createTreeView(VIEW_ID, {
-      treeDataProvider: this,
-      showCollapseAll: false,
-    });
-
     const bibWatcher = vscode.workspace.createFileSystemWatcher("**/*.bib");
     const texWatcher = vscode.workspace.createFileSystemWatcher("**/*.{tex,ltx}");
     const disposables: vscode.Disposable[] = [
       this,
-      this.treeView,
+      vscode.window.registerWebviewViewProvider(VIEW_ID, this, {
+        webviewOptions: { retainContextWhenHidden: true },
+      }),
       bibWatcher,
       texWatcher,
       bibWatcher.onDidCreate(() => this.scheduleRefresh()),
@@ -128,13 +125,13 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         { provideDefinition: (document, position) => this.provideDefinition(document, position) },
       ),
       vscode.commands.registerCommand(PAPER_COMMANDS.refresh, () => this.refresh()),
-      vscode.commands.registerCommand(PAPER_COMMANDS.add, () => this.addPaper()),
+      vscode.commands.registerCommand(PAPER_COMMANDS.add, () => this.triggerAdd()),
       vscode.commands.registerCommand(PAPER_COMMANDS.search, () => this.search()),
       vscode.commands.registerCommand(PAPER_COMMANDS.filter, () => this.chooseFilter()),
-      vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord | PaperTreeItem) => this.insertCitation(this.unwrapPaper(paper))),
-      vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord | PaperTreeItem) => this.openEntry(this.unwrapPaper(paper))),
-      vscode.commands.registerCommand(PAPER_COMMANDS.copyKey, (paper?: PaperRecord | PaperTreeItem) => this.copyKey(this.unwrapPaper(paper))),
-      vscode.commands.registerCommand(PAPER_COMMANDS.openLink, (paper?: PaperRecord | PaperTreeItem) => this.openLink(this.unwrapPaper(paper))),
+      vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord) => this.insertCitation(paper)),
+      vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord) => this.openEntry(paper)),
+      vscode.commands.registerCommand(PAPER_COMMANDS.copyKey, (paper?: PaperRecord) => this.copyKey(paper)),
+      vscode.commands.registerCommand(PAPER_COMMANDS.openLink, (paper?: PaperRecord) => this.openLink(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.selectBibliography, () => this.selectBibliography()),
     ];
 
@@ -142,27 +139,289 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     return disposables;
   }
 
-  getTreeItem(element: PaperTreeItem): vscode.TreeItem {
-    return element;
-  }
+  resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.webviewView = webviewView;
+    const distUri = vscode.Uri.joinPath(this.extensionUri, "dist");
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [distUri],
+    };
+    const scriptUri = webviewView.webview.asWebviewUri(
+      vscode.Uri.joinPath(distUri, "papers-webview.js"),
+    );
+    const styleUri = webviewView.webview.asWebviewUri(
+      vscode.Uri.joinPath(distUri, "papers-webview.css"),
+    );
+    webviewView.webview.html = papersWebviewHtml({
+      cspSource: webviewView.webview.cspSource,
+      scriptUri: scriptUri.toString(),
+      styleUri: styleUri.toString(),
+      nonce: randomBytes(16).toString("base64url"),
+    });
 
-  getChildren(): PaperTreeItem[] {
-    return this.visiblePapers().map((paper, index) => new PaperTreeItem(paper, index));
+    webviewView.webview.onDidReceiveMessage((raw: unknown) => {
+      const message = parsePapersWebviewMessage(raw);
+      if (!message) return;
+      void this.handleWebviewMessage(message);
+    });
+    webviewView.onDidDispose(() => {
+      if (this.webviewView === webviewView) {
+        this.webviewView = undefined;
+      }
+    });
+    this.postState();
   }
 
   dispose(): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
-    this.changed.dispose();
   }
 
-  private unwrapPaper(input?: PaperRecord | PaperTreeItem): PaperRecord | undefined {
-    return input instanceof PaperTreeItem ? input.paper : input;
+  private postToWebview(message: PapersHostMessage): void {
+    void this.webviewView?.webview.postMessage(message);
   }
 
-  private visiblePapers(): PaperRecord[] {
-    if (this.filter === "cited") return this.papers.filter((paper) => (paper.uses ?? 0) > 0);
-    if (this.filter === "uncited") return this.papers.filter((paper) => (paper.uses ?? 0) === 0);
-    return this.papers;
+  private postState(): void {
+    const folder = this.currentFolder;
+    const bibliographyLabel = this.bibliographyUri
+      ? this.relativeToFolder(this.bibliographyUri, folder)
+      : "";
+    const folderLabel = (vscode.workspace.workspaceFolders?.length ?? 0) > 1 && folder
+      ? folder.name
+      : undefined;
+    this.postToWebview({
+      type: "state",
+      state: {
+        status: this.status,
+        bibliographyLabel,
+        ...(folderLabel ? { folderLabel } : {}),
+        discoveredCount: this.discoveredCount,
+        papers: this.papers,
+        errors: this.parseErrors,
+        ...(this.statusMessage ? { message: this.statusMessage } : {}),
+        filter: this.filter,
+        sort: this.sort,
+      },
+    });
+  }
+
+  private async triggerAdd(): Promise<void> {
+    if (this.webviewView) {
+      this.webviewView.show?.(true);
+      this.postToWebview({ type: "openAddDrawer" });
+      return;
+    }
+    await this.addPaper();
+  }
+
+  private async handleWebviewMessage(message: NonNullable<ReturnType<typeof parsePapersWebviewMessage>>): Promise<void> {
+    switch (message.type) {
+      case "ready":
+        this.postState();
+        return;
+      case "insertCitation": {
+        const paper = this.paperByKey(message.key);
+        if (paper) await this.insertCitation(paper);
+        return;
+      }
+      case "openEntry": {
+        if (message.line && this.bibliographyUri) {
+          await this.openUriAtLine(this.bibliographyUri, message.line);
+          return;
+        }
+        const paper = message.key ? this.paperByKey(message.key) : undefined;
+        if (paper) await this.openEntry(paper);
+        return;
+      }
+      case "openLocation": {
+        if (!this.currentFolder) return;
+        const uri = vscode.Uri.joinPath(this.currentFolder.uri, ...message.file.split("/"));
+        await this.openUriAtLine(uri, message.line);
+        return;
+      }
+      case "copyKey": {
+        const paper = this.paperByKey(message.key);
+        if (paper) await this.copyKey(paper);
+        return;
+      }
+      case "openLink": {
+        const paper = this.paperByKey(message.key);
+        if (paper) await this.openLink(paper);
+        return;
+      }
+      case "refresh":
+        await this.refresh();
+        return;
+      case "selectBibliography":
+        await this.selectBibliography();
+        return;
+      case "setFilter":
+        this.filter = message.filter;
+        this.postState();
+        return;
+      case "setSort":
+        this.sort = message.sort;
+        this.postState();
+        return;
+      case "lookupAdd":
+        await this.handleWebviewLookup(message.input);
+        return;
+      case "selectTitleCandidate":
+        await this.handleWebviewCandidate(message.doi);
+        return;
+      case "confirmAdd":
+        await this.handleWebviewConfirmAdd(message.bibtex, message.key, message.insertAfter);
+        return;
+    }
+  }
+
+  private async openUriAtLine(uri: vscode.Uri, lineNumber: number): Promise<void> {
+    const document = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(document, { preview: true });
+    const line = Math.max(0, lineNumber - 1);
+    const range = new vscode.Range(line, 0, line, 0);
+    editor.selection = new vscode.Selection(range.start, range.start);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  private async handleWebviewLookup(input: string): Promise<void> {
+    try {
+      if (detectReferenceInput(input) === "title") {
+        const candidates = await this.withRequestTimeout(8_000, (signal) =>
+          searchTitleCandidates(input, this.resolverDeps(signal)),
+        );
+        if (!candidates.length) {
+          this.postToWebview({
+            type: "addLookupResult",
+            result: { kind: "error", message: "Crossref did not find a matching paper." },
+          });
+          return;
+        }
+        this.pendingCandidates.clear();
+        for (const candidate of candidates) {
+          this.pendingCandidates.set(candidate.doi, candidate);
+        }
+        this.postToWebview({
+          type: "addLookupResult",
+          result: { kind: "candidates", candidates },
+        });
+        return;
+      }
+      const resolved = await this.withRequestTimeout(8_000, (signal) =>
+        resolveReference(input, this.resolverDeps(signal)),
+      );
+      await this.presentResolvedPreview(resolved);
+    } catch (error) {
+      this.postToWebview({
+        type: "addLookupResult",
+        result: { kind: "error", message: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  }
+
+  private async handleWebviewCandidate(doi: string): Promise<void> {
+    try {
+      const resolved: ResolvedReference = await this.withRequestTimeout(8_000, async (signal) => ({
+        ...(await resolveDoi(doi, this.resolverDeps(signal))),
+        kind: "title" as const,
+      }));
+      await this.presentResolvedPreview(resolved);
+    } catch (error) {
+      this.postToWebview({
+        type: "addLookupResult",
+        result: { kind: "error", message: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  }
+
+  private async presentResolvedPreview(resolved: ResolvedReference): Promise<void> {
+    if (!this.bibliographyUri) {
+      await this.refresh(this.currentFolder);
+    }
+    const match = findDuplicateMatch(this.papers, {
+      ...(resolved.kind === "bibtex" ? { key: resolved.key } : {}),
+      title: resolved.title,
+      year: resolved.year,
+      doi: resolved.doi,
+      arxivId: resolved.arxivId,
+    });
+    if (match) {
+      this.postToWebview({
+        type: "addLookupResult",
+        result: { kind: "duplicate", paper: match.paper, reason: match.reason },
+      });
+      return;
+    }
+    const key = uniqueCitationKey(resolved.key, new Set(this.papers.map((paper) => paper.key)));
+    const bibtex = key !== resolved.key ? renameBibtexKey(resolved.bibtex, key) : resolved.bibtex;
+    this.postToWebview({
+      type: "addLookupResult",
+      result: {
+        kind: "preview",
+        preview: {
+          kind: resolved.kind,
+          key,
+          title: resolved.title,
+          authors: resolved.authors,
+          year: resolved.year,
+          ...(resolved.doi ? { doi: resolved.doi } : {}),
+          ...(resolved.arxivId ? { arxivId: resolved.arxivId } : {}),
+          ...(resolved.url ? { url: resolved.url } : {}),
+          bibtex,
+        },
+      },
+    });
+  }
+
+  private async handleWebviewConfirmAdd(
+    rawBibtex: string,
+    requestedKey: string,
+    insertAfter: boolean,
+  ): Promise<void> {
+    try {
+      if (!this.bibliographyUri) {
+        await this.refresh(this.currentFolder);
+      }
+      if (!this.bibliographyUri) {
+        this.postToWebview({
+          type: "addLookupResult",
+          result: { kind: "error", message: "Select a project bibliography before adding a paper." },
+        });
+        return;
+      }
+      const key = uniqueCitationKey(requestedKey, new Set(this.papers.map((paper) => paper.key)));
+      const bibtex = renameBibtexKey(rawBibtex, key);
+      const document = await vscode.workspace.openTextDocument(this.bibliographyUri);
+      const before = document.getText();
+      const after = appendEntryText(before, bibtex);
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(
+        document.uri,
+        new vscode.Range(document.positionAt(0), document.positionAt(before.length)),
+        after,
+      );
+      if (!await vscode.workspace.applyEdit(edit)) {
+        this.postToWebview({
+          type: "addLookupResult",
+          result: { kind: "error", message: "The bibliography changed and the paper was not added." },
+        });
+        return;
+      }
+      await document.save();
+      await this.refresh(this.currentFolder);
+      const added = this.paperByKey(key);
+      this.postToWebview({
+        type: "addLookupResult",
+        result: { kind: "added", key, title: added?.title ?? key },
+      });
+      if (insertAfter && added) {
+        await this.insertCitation(added);
+      }
+    } catch (error) {
+      this.postToWebview({
+        type: "addLookupResult",
+        result: { kind: "error", message: error instanceof Error ? error.message : String(error) },
+      });
+    }
   }
 
   private scheduleRefresh(): void {
@@ -183,7 +442,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
       ?? vscode.workspace.workspaceFolders?.[0];
     if (!folder) {
       this.currentFolder = undefined;
-      this.setPapers([], undefined, undefined, "Open a workspace folder to use Papers.");
+      this.setPapers([], undefined, undefined, "no-workspace", 0, [], "Open a workspace folder to use Papers.");
       return;
     }
     this.currentFolder = folder;
@@ -215,30 +474,34 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         remembered,
       });
       if (!selected) {
-        this.setPapers([], undefined, folder, "No project bibliography found. Run LaTeX Comfort: Select Bibliography.");
+        this.setPapers([], undefined, folder, "no-bibliography", discovered.length, [], "No project bibliography found. Run LaTeX Comfort: Select Bibliography.");
         return;
       }
 
       const uri = vscode.Uri.joinPath(folder.uri, ...selected.split("/"));
       const source = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
       const index = buildPaperRecords(selected, source);
-      const uses = await this.scanCitationUses(folder);
+      const occurrencesByKey = await this.scanCitationOccurrences(folder);
       if (generation !== this.generation) return;
 
-      const papers = index.papers.map((paper) => ({
-        ...paper,
-        uses: uses.get(paper.key.toLowerCase()) ?? 0,
-      }));
+      const papers = index.papers.map((paper) => {
+        const occs = occurrencesByKey.get(paper.key.toLowerCase()) ?? [];
+        return {
+          ...paper,
+          uses: occs.length,
+          ...(occs.length ? { occurrences: occs.slice(0, 50) } : {}),
+        };
+      });
       const message = index.errors.length
         ? `Could not read ${selected} at line ${index.errors[0]!.line}.`
         : papers.length
           ? undefined
           : `No entries in ${selected}.`;
-      this.setPapers(papers, uri, folder, message);
+      this.setPapers(papers, uri, folder, "ready", discovered.length, index.errors, message);
     } catch (error) {
       if (generation !== this.generation) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.setPapers([], undefined, folder, `Could not read the bibliography: ${message}`);
+      this.setPapers([], undefined, folder, "error", 0, [], `Could not read the bibliography: ${message}`);
     }
   }
 
@@ -308,24 +571,31 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     await this.workspaceState.update(BIB_STATE_KEY, map);
   }
 
-  private async scanCitationUses(folder: vscode.WorkspaceFolder): Promise<Map<string, number>> {
-    const counts = new Map<string, number>();
+  private async scanCitationOccurrences(folder: vscode.WorkspaceFolder): Promise<Map<string, CitationOccurrence[]>> {
+    const all = new Map<string, CitationOccurrence[]>();
     const files = await this.findFolderFiles(folder, "**/*.{tex,ltx}", [".tex", ".ltx"], 5000);
     for (let start = 0; start < files.length; start += 32) {
-      const texts = await Promise.all(files.slice(start, start + 32).map(async (uri) => {
+      const batch = files.slice(start, start + 32);
+      const texts = await Promise.all(batch.map(async (uri) => {
         try {
-          return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+          return {
+            file: this.relativeToFolder(uri, folder),
+            text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)),
+          };
         } catch {
-          return "";
+          return { file: "", text: "" };
         }
       }));
-      for (const text of texts) {
-        for (const [key, count] of citationUseCounts(text)) {
-          counts.set(key, (counts.get(key) ?? 0) + count);
+      for (const item of texts) {
+        if (!item.text) continue;
+        for (const [key, list] of citationOccurrences(item.text, item.file)) {
+          const existing = all.get(key) ?? [];
+          existing.push(...list);
+          all.set(key, existing);
         }
       }
     }
-    return counts;
+    return all;
   }
 
   private activeLatexEditor(): vscode.TextEditor | undefined {
@@ -338,25 +608,19 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     papers: PaperRecord[],
     uri: vscode.Uri | undefined,
     folder: vscode.WorkspaceFolder | undefined,
+    status: PapersWebviewState["status"],
+    discoveredCount: number,
+    errors: Array<{ line: number; reason: string; key?: string }>,
     message: string | undefined,
   ): void {
     this.papers = papers;
     this.bibliographyUri = uri;
     this.currentFolder = folder;
-    if (this.treeView) {
-      this.treeView.message = message;
-      this.updateViewDescription();
-    }
-    this.changed.fire(undefined);
-  }
-
-  private updateViewDescription(): void {
-    if (!this.treeView) return;
-    const folder = this.currentFolder;
-    const bibliography = this.bibliographyUri ? this.relativeToFolder(this.bibliographyUri, folder) : "";
-    const filter = this.filter === "all" ? "" : this.filter === "cited" ? "Cited" : "Uncited";
-    const folderLabel = (vscode.workspace.workspaceFolders?.length ?? 0) > 1 && folder ? folder.name : "";
-    this.treeView.description = [folderLabel, bibliography, filter].filter(Boolean).join(" · ") || undefined;
+    this.status = status;
+    this.discoveredCount = discoveredCount;
+    this.parseErrors = errors;
+    this.statusMessage = message;
+    this.postState();
   }
 
   private paperByKey(key: string): PaperRecord | undefined {
@@ -471,8 +735,7 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     });
     if (!picked) return;
     this.filter = picked.value;
-    this.updateViewDescription();
-    this.changed.fire(undefined);
+    this.postState();
   }
 
   private async pickPaper(): Promise<PaperRecord | undefined> {

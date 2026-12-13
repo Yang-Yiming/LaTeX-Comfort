@@ -26,6 +26,13 @@
   --code-font: var(--vscode-editor-font-family, var(--ui-font));
 }
 
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --border: var(--vscode-contrastBorder, currentColor);
+  --border-subtle: var(--vscode-contrastBorder, currentColor);
+  --surface-hover: var(--vscode-list-hoverBackground, transparent);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -70,7 +77,6 @@ body[data-review-surface="inset"] .review-card {
 body[data-review-surface="inset"] .inline-diff {
   max-width: 100%;
   min-width: 0;
-  max-height: 170px;
   overflow: auto;
 }
 
@@ -93,7 +99,14 @@ body[data-review-surface="inset"] .inline-diff {
   animation: card-unroll 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.review-card > * {
+.review-card > body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --border: var(--vscode-contrastBorder, currentColor);
+  --border-subtle: var(--vscode-contrastBorder, currentColor);
+  --surface-hover: var(--vscode-list-hoverBackground, transparent);
+}
+
+* {
   min-width: 0;
 }
 
@@ -309,6 +322,12 @@ body[data-review-surface="inset"] .inline-diff {
 
 .quiet-action:hover {
   background: var(--surface-hover);
+}
+
+.primary-action:focus-visible,
+.quiet-action:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
 }
 
 kbd {

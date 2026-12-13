@@ -74,6 +74,35 @@ export function citationKeyAtPosition(source: string, offset: number): CitationR
   return citationRanges(source).find((range) => offset >= range.start && offset <= range.end);
 }
 
+export type CitationOccurrence = {
+  file: string;
+  line: number;
+  snippet: string;
+};
+
+export function citationOccurrences(source: string, file: string): Map<string, CitationOccurrence[]> {
+  const occurrences = new Map<string, CitationOccurrence[]>();
+  const lines = source.split("\n");
+  const starts: number[] = [0];
+  for (let index = 0; index < lines.length - 1; index += 1) {
+    starts.push(starts[index]! + lines[index]!.length + 1);
+  }
+  let lineIndex = 0;
+  for (const range of citationRanges(source)) {
+    if (range.command.toLowerCase() === "nocite") continue;
+    while (lineIndex + 1 < starts.length && starts[lineIndex + 1]! <= range.start) {
+      lineIndex += 1;
+    }
+    const rawLine = (lines[lineIndex] ?? "").replace(/\r$/, "").trim();
+    const snippet = rawLine.length > 120 ? `${rawLine.slice(0, 117)}...` : rawLine;
+    const key = range.key.toLowerCase();
+    const list = occurrences.get(key) ?? [];
+    list.push({ file, line: lineIndex + 1, snippet });
+    occurrences.set(key, list);
+  }
+  return occurrences;
+}
+
 export function citationUseCounts(source: string): Map<string, number> {
   const counts = new Map<string, number>();
   for (const range of citationRanges(source)) {

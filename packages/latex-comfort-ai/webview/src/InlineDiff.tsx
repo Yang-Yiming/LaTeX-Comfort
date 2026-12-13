@@ -84,7 +84,6 @@ export function InlineDiff({ original, hunks, rejected, onToggle }: Props) {
                 />
               </del>
             ) : null}
-            {deleted && hunk.insert ? " " : null}
             {hunk.insert ? (
               <ins>
                 <LatexHighlight
