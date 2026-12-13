@@ -124,4 +124,36 @@ describe("parseAgentWebviewMessage", () => {
       }),
     ).toBeNull();
   });
+
+  it("accepts approval mode, permission diff, and OpenCode review configuration", () => {
+    expect(
+      parseAgentWebviewMessage({ type: "agentSelectApprovalMode", mode: "auto" }),
+    ).toEqual({ type: "agentSelectApprovalMode", mode: "auto" });
+    expect(
+      parseAgentWebviewMessage({ type: "agentSelectApprovalMode", mode: "invalid" }),
+    ).toBeNull();
+
+    expect(
+      parseAgentWebviewMessage({
+        type: "agentOpenPermissionDiff",
+        permissionId: "perm-1",
+        index: 0,
+      }),
+    ).toEqual({
+      type: "agentOpenPermissionDiff",
+      permissionId: "perm-1",
+      index: 0,
+    });
+    expect(
+      parseAgentWebviewMessage({
+        type: "agentOpenPermissionDiff",
+        permissionId: "perm-1",
+        index: -1,
+      }),
+    ).toBeNull();
+
+    expect(
+      parseAgentWebviewMessage({ type: "agentConfigureOpenCodeReview" }),
+    ).toEqual({ type: "agentConfigureOpenCodeReview" });
+  });
 });

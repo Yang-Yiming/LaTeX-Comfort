@@ -40,4 +40,15 @@ describe("AgentMarkdown", () => {
     expect(html).toContain("\\ref{sec_intro_1}");
     expect(html).toContain("<em>real emphasis</em>");
   });
+
+  it("preserves LaTeX starred sections, inline math subscripts, and fenced code attributes", () => {
+    const html = render(
+      "\\section*{Intro} and \\subsection*{Bg}\n\n$(a+b)_i + (c+d)_j$\n\n```latex title=\"main.tex\"\n\\alpha\n```",
+    );
+
+    expect(html).toContain("\\section*{Intro} and \\subsection*{Bg}");
+    expect(html).toContain("$(a+b)_i + (c+d)_j$");
+    expect(html).not.toContain("<em>");
+    expect(html).toContain('<pre data-language="latex"><code>\\alpha</code></pre>');
+  });
 });

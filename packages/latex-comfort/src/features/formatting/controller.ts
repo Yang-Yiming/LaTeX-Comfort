@@ -5,6 +5,7 @@ import {
   toggleEnvironment,
   toggleIffalse,
   toggleInlineMath,
+  toggleListEnvironment,
   type OffsetRange as ToggleOffsetRange,
   type ToggleResult,
 } from "./toggles";
@@ -47,7 +48,7 @@ async function applyEdits(
     }
   }, {
     undoStopBefore: true,
-    undoStopAfter: false,
+    undoStopAfter: true,
   });
   if (!applied) return;
 
@@ -108,8 +109,8 @@ export function registerInlineFormattingCommands(): vscode.Disposable[] {
     registerToggle(TOGGLE_INLINE_MATH_COMMAND, toggleInlineMath),
     registerToggle(TOGGLE_DISPLAY_MATH_COMMAND, toggleDisplayMath),
     registerToggle(TOGGLE_EQUATION_COMMAND, (source, range) => toggleEnvironment(source, range, "equation")),
-    registerToggle(TOGGLE_ITEMIZE_COMMAND, (source, range) => toggleEnvironment(source, range, "itemize")),
-    registerToggle(TOGGLE_ENUMERATE_COMMAND, (source, range) => toggleEnvironment(source, range, "enumerate")),
+    registerToggle(TOGGLE_ITEMIZE_COMMAND, (source, range) => toggleListEnvironment(source, range, "itemize")),
+    registerToggle(TOGGLE_ENUMERATE_COMMAND, (source, range) => toggleListEnvironment(source, range, "enumerate")),
     registerToggle(TOGGLE_QUOTE_COMMAND, (source, range) => toggleEnvironment(source, range, "quote")),
     registerToggle(TOGGLE_COMMENT_COMMAND, (source, range) => toggleEnvironment(source, range, "comment")),
     registerToggle(TOGGLE_IFFALSE_COMMAND, toggleIffalse),

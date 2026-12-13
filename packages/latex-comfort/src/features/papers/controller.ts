@@ -5,7 +5,7 @@ import { addConfirmationText, candidateQuickPick } from "./add-flow";
 import { uniqueCitationKey } from "./citation-key";
 import { citationCompletionContext, citationKeyAtPosition, citationUseCounts } from "./citations";
 import { appendEntryText, citationText, renameBibtexKey } from "./edit";
-import { chooseBibliography } from "./locator";
+import { bibliographyReferences, chooseBibliography } from "./locator";
 import { buildPaperRecords, findDuplicate, type PaperRecord } from "./model";
 import {
   detectReferenceInput,
@@ -98,7 +98,14 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
           this.scheduleRefresh();
         }
       }),
-      vscode.window.onDidChangeActiveTextEditor(() => this.scheduleRefresh()),
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (!editor || !isLatexDocument(editor.document)) return;
+        const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
+        const sameFolder = folder?.uri.toString() === this.currentFolder?.uri.toString();
+        if (!sameFolder || !this.bibliographyUri || bibliographyReferences(editor.document.getText()).length > 0) {
+          this.scheduleRefresh();
+        }
+      }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.scheduleRefresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(`${CONFIG_SECTION}.bibliographyPath`)) this.scheduleRefresh();
@@ -124,10 +131,10 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
       vscode.commands.registerCommand(PAPER_COMMANDS.add, () => this.addPaper()),
       vscode.commands.registerCommand(PAPER_COMMANDS.search, () => this.search()),
       vscode.commands.registerCommand(PAPER_COMMANDS.filter, () => this.chooseFilter()),
-      vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord) => this.insertCitation(paper)),
-      vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord) => this.openEntry(paper)),
-      vscode.commands.registerCommand(PAPER_COMMANDS.copyKey, (paper?: PaperRecord) => this.copyKey(paper)),
-      vscode.commands.registerCommand(PAPER_COMMANDS.openLink, (paper?: PaperRecord) => this.openLink(paper)),
+      vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord | PaperTreeItem) => this.insertCitation(this.unwrapPaper(paper))),
+      vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord | PaperTreeItem) => this.openEntry(this.unwrapPaper(paper))),
+      vscode.commands.registerCommand(PAPER_COMMANDS.copyKey, (paper?: PaperRecord | PaperTreeItem) => this.copyKey(this.unwrapPaper(paper))),
+      vscode.commands.registerCommand(PAPER_COMMANDS.openLink, (paper?: PaperRecord | PaperTreeItem) => this.openLink(this.unwrapPaper(paper))),
       vscode.commands.registerCommand(PAPER_COMMANDS.selectBibliography, () => this.selectBibliography()),
     ];
 
@@ -146,6 +153,10 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
   dispose(): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.changed.dispose();
+  }
+
+  private unwrapPaper(input?: PaperRecord | PaperTreeItem): PaperRecord | undefined {
+    return input instanceof PaperTreeItem ? input.paper : input;
   }
 
   private visiblePapers(): PaperRecord[] {
@@ -369,10 +380,10 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     document: vscode.TextDocument,
     position: vscode.Position,
   ): Promise<vscode.CompletionItem[]> {
-    if (!await this.ensureLibraryFor(document)) return [];
     const prefix = document.lineAt(position.line).text.slice(0, position.character);
     const context = citationCompletionContext(prefix);
     if (!context) return [];
+    if (!await this.ensureLibraryFor(document)) return [];
     const query = context.query.toLowerCase();
     const existing = new Set([...context.existingKeys].map((key) => key.toLowerCase()));
 
@@ -532,15 +543,30 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
     await vscode.env.openExternal(vscode.Uri.parse(target, true));
   }
 
-  private resolverDeps(controller: AbortController): ResolverDeps {
+  private resolverDeps(signal: AbortSignal): ResolverDeps {
     const contactEmail = this.currentFolder
       ? vscode.workspace.getConfiguration(CONFIG_SECTION, this.currentFolder.uri).get<string>("contactEmail")?.trim()
       : vscode.workspace.getConfiguration(CONFIG_SECTION).get<string>("contactEmail")?.trim();
     return {
       fetch: (input, init) => globalThis.fetch(input, init),
-      signal: controller.signal,
+      signal,
       ...(contactEmail ? { contactEmail } : {}),
     };
+  }
+
+  private async withRequestTimeout<T>(ms: number, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), ms);
+    try {
+      return await task(controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error(`Paper lookup timed out after ${Math.round(ms / 1000)} seconds.`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   private async addPaper(): Promise<void> {
@@ -554,13 +580,12 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
 
     const latexEditor = this.activeLatexEditor();
     const latexSelection = latexEditor?.selection;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
     try {
-      const deps = this.resolverDeps(controller);
       let resolved: ResolvedReference;
       if (detectReferenceInput(input) === "title") {
-        const candidates = await searchTitleCandidates(input, deps);
+        const candidates = await this.withRequestTimeout(8_000, (signal) =>
+          searchTitleCandidates(input, this.resolverDeps(signal)),
+        );
         if (!candidates.length) {
           void vscode.window.showInformationMessage("Crossref did not find a matching paper.");
           return;
@@ -572,13 +597,26 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
           matchOnDetail: true,
         });
         if (!picked) return;
-        resolved = { ...(await resolveDoi(picked.candidate.doi, deps)), kind: "title" };
+        resolved = await this.withRequestTimeout(8_000, async (signal) => ({
+          ...(await resolveDoi(picked.candidate.doi, this.resolverDeps(signal))),
+          kind: "title" as const,
+        }));
       } else {
-        resolved = await resolveReference(input, deps);
+        resolved = await this.withRequestTimeout(8_000, (signal) =>
+          resolveReference(input, this.resolverDeps(signal)),
+        );
+      }
+
+      if (!this.bibliographyUri) {
+        await this.refresh(this.currentFolder);
+      }
+      if (!this.bibliographyUri) {
+        void vscode.window.showErrorMessage("Select a project bibliography before adding a paper.");
+        return;
       }
 
       const existing = findDuplicate(this.papers, {
-        key: resolved.key,
+        ...(resolved.kind === "bibtex" ? { key: resolved.key } : {}),
         title: resolved.title,
         year: resolved.year,
         doi: resolved.doi,
@@ -605,14 +643,6 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         "Add Paper",
       );
       if (confirmation !== "Add Paper") return;
-
-      if (!this.bibliographyUri) {
-        await this.refresh(this.currentFolder);
-        if (!this.bibliographyUri) {
-          void vscode.window.showErrorMessage("Select a project bibliography before adding a paper.");
-          return;
-        }
-      }
 
       const document = await vscode.workspace.openTextDocument(this.bibliographyUri);
       const before = document.getText();
@@ -648,12 +678,8 @@ export class PapersController implements vscode.TreeDataProvider<PaperTreeItem>,
         }
       }
     } catch (error) {
-      const message = controller.signal.aborted
-        ? "Paper lookup timed out after 8 seconds."
-        : error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
       void vscode.window.showErrorMessage(`Could not add paper: ${message}`);
-    } finally {
-      clearTimeout(timeout);
     }
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPaperRecords, findDuplicate, type PaperRecord } from "./model";
+import { buildPaperRecords, findDuplicate, normalizeArxivId, type PaperRecord } from "./model";
 
 function paper(overrides: Partial<PaperRecord> = {}): PaperRecord {
   return {
@@ -79,5 +79,12 @@ describe("paper model", () => {
 
     expect(findDuplicate([existing], { title: "attention is all you need", year: "2017" })).toBe(existing);
     expect(findDuplicate([existing], { title: "Attention Is All You Need Now", year: "2017" })).toBeUndefined();
+  });
+
+  it("does not misclassify IEEE/Elsevier DOIs as arXiv ids, and accepts DataCite/html arXiv ids", () => {
+    expect(normalizeArxivId("10.1109/CVPR.2016.00090")).toBeUndefined();
+    expect(normalizeArxivId("https://doi.org/10.1016/j.artint.2020.10345")).toBeUndefined();
+    expect(normalizeArxivId("10.48550/arXiv.1706.03762")).toBe("1706.03762");
+    expect(normalizeArxivId("https://arxiv.org/html/2401.12345v1")).toBe("2401.12345");
   });
 });

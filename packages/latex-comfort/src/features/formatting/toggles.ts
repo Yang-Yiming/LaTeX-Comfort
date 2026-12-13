@@ -296,6 +296,37 @@ export function toggleEnvironment(source: string, range: OffsetRange, name: stri
   );
 }
 
+/** Toggle a list environment (`itemize` / `enumerate`), inserting `\item ` when wrapping. */
+export function toggleListEnvironment(source: string, range: OffsetRange, name: string): ToggleResult {
+  const result = toggleEnvironment(source, range, name);
+  if (result.edits.length === 0) return result;
+  if (result.edits.length === 1 && result.edits[0]!.insert.startsWith(`\\begin{${name}}\n`)) {
+    const open = `\\begin{${name}}\n\\item `;
+    const insert = `${open}\n\\end{${name}}`;
+    const start = result.edits[0]!.start;
+    return {
+      edits: [{ start, end: result.edits[0]!.end, insert }],
+      selections: [{ start: start + open.length, end: start + open.length }],
+    };
+  }
+  if (result.edits.length === 2 && result.edits[0]!.insert === `\\begin{${name}}\n`) {
+    const [openEdit, closeEdit] = result.edits;
+    const selectedText = source.slice(openEdit!.start, closeEdit!.start);
+    if (!/^\s*\\item\b/.test(selectedText)) {
+      const open = `\\begin{${name}}\n\\item `;
+      const sel = result.selections[0]!;
+      return {
+        edits: [
+          { start: openEdit!.start, end: openEdit!.end, insert: open },
+          closeEdit!,
+        ],
+        selections: [{ start: sel.start + 6, end: sel.end + 6 }],
+      };
+    }
+  }
+  return result;
+}
+
 /** Toggle a `\iffalse` block around the selected content. */
 export function toggleIffalse(source: string, range: OffsetRange): ToggleResult {
   return toggleDelimited(source, range, "\\iffalse\n", "\n\\fi", iffalseWrappers(source));

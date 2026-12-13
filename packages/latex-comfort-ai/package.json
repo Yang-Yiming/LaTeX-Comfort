@@ -56,32 +56,32 @@
     "commands": [
       {
         "command": "latexComfort.ai.openAgent",
-        "title": "LaTeX Comfort AI: Open Agent",
+        "title": "Open Agent",
         "category": "LaTeX Comfort AI"
       },
       {
         "command": "latexComfort.ai.editSelection",
-        "title": "LaTeX Comfort AI: Edit Selection…",
+        "title": "Edit Selection…",
         "category": "LaTeX Comfort AI"
       },
       {
         "command": "latexComfort.ai.configureProvider",
-        "title": "LaTeX Comfort AI: Configure Provider",
+        "title": "Configure Provider",
         "category": "LaTeX Comfort AI"
       },
       {
         "command": "latexComfort.ai.configureReviewSurface",
-        "title": "LaTeX Comfort AI: Configure Review Surface",
+        "title": "Configure Review Surface",
         "category": "LaTeX Comfort AI"
       },
       {
         "command": "latexComfort.ai.agent.configureReview",
-        "title": "LaTeX Comfort AI: Configure OpenCode Review",
+        "title": "Configure OpenCode Review",
         "category": "LaTeX Comfort AI"
       },
       {
         "command": "latexComfort.ai.runAgent",
-        "title": "LaTeX Comfort AI: Run Agent",
+        "title": "Run Agent",
         "category": "LaTeX Comfort AI"
       }
     ],

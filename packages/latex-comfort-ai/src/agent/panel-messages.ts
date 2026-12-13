@@ -1,5 +1,6 @@
 import type {
   AgentUiAgentId,
+  AgentUiApprovalMode,
   AgentUiAttachment,
   AgentWebviewToHostMessage,
 } from "@latex-comfort/shared";
@@ -19,6 +20,10 @@ function nonEmpty(value: unknown): value is string {
 
 function agentId(value: unknown): value is AgentUiAgentId {
   return value === "opencode" || value === "codex";
+}
+
+function approvalMode(value: unknown): value is AgentUiApprovalMode {
+  return value === "full-access" || value === "auto" || value === "approval-required";
 }
 
 function parseAttachment(value: unknown): AgentUiAttachment | null {
@@ -126,6 +131,23 @@ export function parseAgentWebviewMessage(
             ...(value.optionId ? { optionId: value.optionId } : {}),
           }
         : null;
+    case "agentSelectApprovalMode":
+      return approvalMode(value.mode)
+        ? { type: "agentSelectApprovalMode", mode: value.mode }
+        : null;
+    case "agentOpenPermissionDiff":
+      return nonEmpty(value.permissionId) &&
+        typeof value.index === "number" &&
+        Number.isInteger(value.index) &&
+        value.index >= 0
+        ? {
+            type: "agentOpenPermissionDiff",
+            permissionId: value.permissionId,
+            index: value.index,
+          }
+        : null;
+    case "agentConfigureOpenCodeReview":
+      return { type: "agentConfigureOpenCodeReview" };
     case "agentAuthenticate":
       return value.methodId === undefined || nonEmpty(value.methodId)
         ? {

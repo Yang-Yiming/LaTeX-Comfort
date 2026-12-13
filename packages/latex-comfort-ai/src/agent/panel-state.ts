@@ -25,6 +25,17 @@ export interface CreateAgentPanelStateOptions {
   now?: () => number;
 }
 
+export function nextUserIdFromEntries(entries: readonly AgentUiEntry[]): number {
+  let max = 0;
+  for (const entry of entries) {
+    const match = /^(?:user|assistant)-(\d+)$/.exec(entry.id);
+    if (!match) continue;
+    const value = Number.parseInt(match[1]!, 10);
+    if (value > max) max = value;
+  }
+  return max + 1;
+}
+
 export function createAgentPanelState(
   options: CreateAgentPanelStateOptions,
 ): AgentPanelState {

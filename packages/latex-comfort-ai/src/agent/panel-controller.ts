@@ -19,6 +19,7 @@ import {
   appendUserMessage,
   createAgentPanelState,
   finishTurn,
+  nextUserIdFromEntries,
   reduceAgentEvent,
   resolvePermission,
   setApprovalMode,
@@ -483,12 +484,15 @@ export class AgentPanelController {
           (session) => session.sessionId === threadId.slice(7),
         )
       : undefined;
+    if (remote && remote.sessionId === this.threadSessionId) return;
     const thread = remote
       ? undefined
       : await this.options.threadStore?.load(threadId);
     if (!remote && !thread) return;
     await this.stopRuntime();
     if (thread) {
+      const entries = settleStreaming(thread.entries);
+      const nextUserId = nextUserIdFromEntries(entries);
       this.agentId = thread.agentId;
       this.threadId = thread.id;
       this.threadCreatedAt = thread.createdAt;
@@ -497,15 +501,21 @@ export class AgentPanelController {
       this.state = {
         ...this.freshState(thread.agentId),
         title: thread.title,
-        entries: settleStreaming(thread.entries),
+        entries,
+        nextUserId,
+        fallbackAssistantId: `assistant-${nextUserId}`,
         ...(thread.model ? { currentModel: thread.model } : {}),
       };
     } else if (remote) {
       const updatedAt = remote.updatedAt
         ? Date.parse(remote.updatedAt) || Date.now()
         : Date.now();
-      this.threadId = threadId;
-      this.threadCreatedAt = updatedAt;
+      const existingLocal = this.localThreads.find(
+        (candidate) => candidate.sessionId === remote.sessionId,
+      );
+      this.threadId =
+        existingLocal?.id ?? this.options.newThreadId?.() ?? randomUUID();
+      this.threadCreatedAt = existingLocal?.createdAt ?? updatedAt;
       this.threadSessionId = remote.sessionId;
       this.turns = [];
       this.state = {
@@ -526,6 +536,10 @@ export class AgentPanelController {
       this.remoteSessions = this.remoteSessions.filter(
         (session) => session.sessionId !== sessionId,
       );
+      if (sessionId === this.threadSessionId) {
+        await this.newThread();
+        return;
+      }
       this.rebuildThreads();
       this.emit();
       return;
@@ -690,6 +704,7 @@ export class AgentPanelController {
     for (const resolve of this.pendingPermissions.values()) resolve(undefined);
     this.pendingPermissions.clear();
     this.permissionRequests.clear();
+    this.pendingTurn = undefined;
     this.sawEditPermission = false;
     this.warnedUnreviewedEdits = false;
     const now = this.options.now?.() ?? Date.now();
@@ -698,9 +713,10 @@ export class AgentPanelController {
     this.threadSessionId = undefined;
     this.turns = [];
     this.replayHistoryOnStart = false;
+    const sameAgent = agentId === this.agentId;
     this.agentId = agentId;
     const model = this.selectedModels.get(agentId);
-    const previousConfig = this.state.configOptions;
+    const previousConfig = sameAgent ? this.state.configOptions : [];
     this.state = {
       ...this.freshState(agentId),
       configOptions: previousConfig,

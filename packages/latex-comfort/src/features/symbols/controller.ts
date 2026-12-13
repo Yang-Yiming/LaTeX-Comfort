@@ -29,6 +29,7 @@ function symbolItem(symbol: LatexSymbol): vscode.QuickPickItem & { symbol: Latex
     label: symbol.command,
     description: symbol.label,
     detail: symbol.category,
+    alwaysShow: true,
     symbol,
   };
 }
@@ -36,13 +37,29 @@ function symbolItem(symbol: LatexSymbol): vscode.QuickPickItem & { symbol: Latex
 export async function insertLatexSymbol(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor || !isLatexEditor(editor)) return;
-  const items = searchLatexSymbols("").map(symbolItem);
-  const picked = await vscode.window.showQuickPick(items, {
-    title: "Insert LaTeX Symbol",
-    placeHolder: "Search by command, symbol name, or category",
-    matchOnDescription: true,
-    matchOnDetail: true,
+  const quickPick = vscode.window.createQuickPick<vscode.QuickPickItem & { symbol: LatexSymbol }>();
+  quickPick.title = "Insert LaTeX Symbol";
+  quickPick.placeholder = "Search by command, symbol name, category, or keyword";
+  quickPick.matchOnDescription = true;
+  quickPick.matchOnDetail = true;
+  quickPick.items = searchLatexSymbols("").map(symbolItem);
+
+  const picked = await new Promise<(vscode.QuickPickItem & { symbol: LatexSymbol }) | undefined>((resolve) => {
+    let resolved = false;
+    const finish = (item?: vscode.QuickPickItem & { symbol: LatexSymbol }) => {
+      if (resolved) return;
+      resolved = true;
+      quickPick.dispose();
+      resolve(item);
+    };
+    quickPick.onDidChangeValue((value) => {
+      quickPick.items = searchLatexSymbols(value).map(symbolItem);
+    });
+    quickPick.onDidAccept(() => finish(quickPick.selectedItems[0]));
+    quickPick.onDidHide(() => finish(undefined));
+    quickPick.show();
   });
+
   if (!picked) return;
   const template = ARGUMENT_SNIPPETS[picked.symbol.command] ?? picked.symbol.command;
   await editor.insertSnippet(new vscode.SnippetString(template));

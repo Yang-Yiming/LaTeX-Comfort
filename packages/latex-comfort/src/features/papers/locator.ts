@@ -3,7 +3,15 @@ import { posix } from "node:path";
 function withoutComments(source: string): string {
   return source
     .split(/\r?\n/)
-    .map((line) => line.replace(/(^|[^\\])%.*$/, "$1"))
+    .map((line) => {
+      for (let index = 0; index < line.length; index += 1) {
+        if (line[index] !== "%") continue;
+        let slashes = 0;
+        while (line[index - 1 - slashes] === "\\") slashes += 1;
+        if (slashes % 2 === 0) return line.slice(0, index);
+      }
+      return line;
+    })
     .join("\n");
 }
 

@@ -31,11 +31,16 @@ export type ResolverDeps = {
 };
 
 const DOI_INPUT = /^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)$/i;
-const ARXIV_INPUT = /^(?:arxiv:\s*|https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/)?([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?\/?$/i;
+const ARXIV_INPUT = /^(?:arxiv:\s*|https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/)?([a-z-]+(?:\.[a-z]{2})?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?\/?$/i;
 
 export function detectReferenceInput(input: string): ReferenceInputKind {
   const value = input.trim();
-  if (/^@[a-z]+\s*[{(]/i.test(value)) return "bibtex";
+  const uncommented = value
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("%"))
+    .join("\n")
+    .trim();
+  if (/^@[a-z]+\s*[{(]/i.test(uncommented)) return "bibtex";
   if (DOI_INPUT.test(value)) return "doi";
   if (ARXIV_INPUT.test(value)) return "arxiv";
   return "title";
@@ -106,12 +111,15 @@ export async function resolveDoi(doiInput: string, deps: ResolverDeps): Promise<
     deps.contactEmail,
   );
   const response = await deps.fetch(endpoint, { signal: deps.signal });
+  if (response.status === 404 && /^10\.48550\/arxiv\./i.test(doi)) {
+    return resolveArxiv(doi, deps);
+  }
   const bibtex = await checkedText(response, "Crossref");
   return resolvedFromBibtex("doi", bibtex, { doi });
 }
 
 function escapeGeneratedBibtex(value: string): string {
-  return value.replace(/([&%#_])/g, "\\$1");
+  return value.replace(/([&%#_{}$])/g, "\\$1");
 }
 
 function decodeXml(value: string): string {
@@ -142,6 +150,10 @@ export async function resolveArxiv(arxivInput: string, deps: ResolverDeps): Prom
   const entry = /<entry\b[^>]*>([\s\S]*?)<\/entry>/i.exec(xml)?.[1];
   if (!entry) throw new Error("arXiv did not find that paper.");
   const title = xmlField(entry, "title");
+  const id = xmlField(entry, "id");
+  if (id.includes("/api/errors") || title.toLowerCase() === "error") {
+    throw new Error("arXiv did not find that paper.");
+  }
   const authors = [...entry.matchAll(/<author\b[^>]*>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/gi)]
     .map((match) => decodeXml(match[1]!))
     .join(" and ");

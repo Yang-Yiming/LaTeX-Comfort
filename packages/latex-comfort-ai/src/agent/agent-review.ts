@@ -297,10 +297,8 @@ export class AgentTurnReview implements vscode.Disposable {
     } else {
       const last = Math.max(start, end - 1);
       range = new vscode.Range(
-        start,
-        0,
-        last,
-        document.lineAt(last).range.end.character,
+        new vscode.Position(start, 0),
+        document.lineAt(last).rangeIncludingLineBreak.end,
       );
     }
     if (document.getText() !== active.afterText) {

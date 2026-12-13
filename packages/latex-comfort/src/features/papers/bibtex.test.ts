@@ -34,4 +34,18 @@ describe("parseBibliography", () => {
 
     expect(parsed.document!.entries.map((entry) => entry.line)).toEqual([1, 3]);
   });
+
+  it("parses escaped quotes inside double-quoted fields and parentheses in @string", () => {
+    const source = [
+      '@string(venue = "Proc. (Workshop) 2024")',
+      '@article{muller2024,',
+      '  author = "M\\"uller, Hans",',
+      '  booktitle = venue',
+      '}',
+    ].join("\n");
+    const parsed = parseBibliography(source);
+    expect(parsed.error).toBeNull();
+    expect(parsed.document?.macros.get("venue")).toBe('"Proc. (Workshop) 2024"');
+    expect(parsed.document?.entries[0]?.key).toBe("muller2024");
+  });
 });

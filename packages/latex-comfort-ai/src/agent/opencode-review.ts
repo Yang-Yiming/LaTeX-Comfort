@@ -113,6 +113,7 @@ async function configureOpenCodeReview(): Promise<void> {
       );
       return;
     }
+    await document.save();
   }
 
   void vscode.window.showInformationMessage(
