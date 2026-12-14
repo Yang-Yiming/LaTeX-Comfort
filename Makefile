@@ -1,5 +1,4 @@
 CODE ?= code
-PROFILE ?= Latex
 VERSION ?= 0.1.0
 AI_VARIANT ?= experimental
 
@@ -39,14 +38,14 @@ package-experimental: ## Build and package latex-comfort-ai-experimental VSIX
 
 package: package-core package-stable package-experimental ## Build and package all VSIX files
 
-install-core: package-core ## Build, package, and install core extension into VS Code profile
-	$(CODE) --profile "$(PROFILE)" --install-extension "$(CORE_VSIX)" --force
+install-core: package-core ## Build, package, and install core extension into VS Code
+	$(CODE) --install-extension "$(CORE_VSIX)" --force
 
 install-ai: package-$(AI_VARIANT) ## Build, package, and install AI extension (AI_VARIANT=experimental|stable)
 	@vsix="$(if $(filter stable,$(AI_VARIANT)),$(STABLE_VSIX),$(EXPERIMENTAL_VSIX))"; \
-	$(CODE) --profile "$(PROFILE)" --install-extension "$$vsix" --force
+	$(CODE) --install-extension "$$vsix" --force
 
-install: install-core install-ai ## Build, package, and install core + AI extension into VS Code profile
+install: install-core install-ai ## Build, package, and install core + AI extension into VS Code
 
 install-stable: ## Build, package, and install core + stable AI extension
 	$(MAKE) install AI_VARIANT=stable
