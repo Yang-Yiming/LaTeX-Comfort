@@ -18,17 +18,25 @@ export function positionWithinSelection(
   offset: number,
 ): TextPosition {
   const bounded = Math.max(0, Math.min(offset, text.length));
-  const lines = text.slice(0, bounded).split("\n");
-  if (lines.length === 1) {
-    return {
-      line: selection.start.line,
-      character: selection.start.character + bounded,
-    };
+  let line = selection.start.line;
+  let character = selection.start.character;
+
+  for (let i = 0; i < bounded; i += 1) {
+    const ch = text[i];
+    if (ch === "\n") {
+      line += 1;
+      character = 0;
+    } else if (ch === "\r") {
+      // Do not count the carriage return of a CRLF break toward column offsets.
+      if (text[i + 1] === "\n") continue;
+      line += 1;
+      character = 0;
+    } else {
+      character += 1;
+    }
   }
-  return {
-    line: selection.start.line + lines.length - 1,
-    character: lines.at(-1)?.length ?? 0,
-  };
+
+  return { line, character };
 }
 
 export function acceptLensTitle(selected: number, total: number): string {

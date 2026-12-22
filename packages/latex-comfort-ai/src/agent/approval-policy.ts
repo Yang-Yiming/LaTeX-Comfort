@@ -1,5 +1,4 @@
-import { realpathSync } from "node:fs";
-import nodePath from "node:path";
+import { isPathInsideRoot } from "./workspace-path";
 import type {
   AgentApprovalMode,
   AgentPermissionOption,
@@ -11,33 +10,6 @@ export type PermissionDecision =
   | { type: "allow"; optionId: string }
   | { type: "reject"; optionId: string }
   | { type: "ask" };
-
-function resolveRealPath(target: string): string {
-  const normalized = nodePath.resolve(target);
-  const missing: string[] = [];
-  let current = normalized;
-  for (;;) {
-    try {
-      const real = realpathSync(current);
-      return missing.length ? nodePath.join(real, ...missing.reverse()) : real;
-    } catch {
-      const parent = nodePath.dirname(current);
-      if (parent === current) return normalized;
-      missing.push(nodePath.basename(current));
-      current = parent;
-    }
-  }
-}
-
-function pathInside(root: string, candidate: string): boolean {
-  const realRoot = resolveRealPath(root);
-  const absolute = nodePath.isAbsolute(candidate)
-    ? nodePath.normalize(candidate)
-    : nodePath.resolve(root, candidate);
-  const realCandidate = resolveRealPath(absolute);
-  const relative = nodePath.relative(realRoot, realCandidate);
-  return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
-}
 
 function affectedPaths(
   request: AgentPermissionRequest,
@@ -58,7 +30,7 @@ function allInsideWorkspace(
   if (!workspaceRoot) return false;
   const diffs = request.diffs ?? [];
   const paths = affectedPaths(request, diffs);
-  return paths.length > 0 && paths.every((path) => pathInside(workspaceRoot, path));
+  return paths.length > 0 && paths.every((path) => isPathInsideRoot(workspaceRoot, path));
 }
 
 /**

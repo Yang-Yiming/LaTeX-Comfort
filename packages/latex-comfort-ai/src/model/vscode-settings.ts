@@ -78,6 +78,7 @@ export async function createProvider(context: vscode.ExtensionContext) {
       selectChatModels: () => vscode.lm.selectChatModels(),
       createUserMessage: (content) =>
         vscode.LanguageModelChatMessage.User(content),
+      createCancellationTokenSource: () => new vscode.CancellationTokenSource(),
     }),
     label: "VS Code language model",
   };
