@@ -4,7 +4,9 @@ Experimental build of LaTeX Comfort AI for trying the Proposed `editorInsets` re
 
 This build uses `enabledApiProposals: ["editorInsets"]` and cannot be published to the Visual Studio Marketplace. It is intended for local installation with a different extension id from the stable build.
 
-Use `latexComfort.ai.review.presentation` to choose between `auto`, `sidePanel`, `inline`, and `editorInset`. The experimental build falls back to native inline review when the Proposed API is unavailable.
+Use `latexComfort.ai.review.presentation` (or **LaTeX Comfort AI: Configure Review Surface**) to choose between `auto`, `inline`, `editorInset`, and `sidePanel`. The experimental build falls back to native inline review when the Proposed API is unavailable.
+
+**LaTeX Comfort AI: Edit Selection…** includes five presets (**Proofread**, **Polish**, **Tighten**, **Academic English**, and **Rewrite…**), edge-whitespace preservation, and **LaTeX protection guardrails** that hold hunks touching math, citations, labels/refs, environments, or comments unchecked for explicit opt-in during Proofread, Polish, and Tighten. **LaTeX Comfort AI: Configure Provider** supports four built-in providers: **VS Code Language Model** (`vscode-lm`), **DeepSeek** (`deepseek`, default `deepseek-flash`), **OpenCode Go** (`opencode-go`, default `deepseek-v4.1-flash`), and **OpenAI-compatible API** (`openai-compatible`).
 
 Run **LaTeX Comfort AI: Open Agent** to try the ACP Agent panel with OpenCode
 or Codex. The panel uses whichever local CLI agent you have installed and
@@ -15,6 +17,11 @@ button; the panel only offers content types the connected agent advertises.
 Type `@` in the composer to search workspace files with VS Code's
 `workspace.findFiles`.
 
+Tool permissions follow `latexComfort.ai.agent.approvalMode` (`approval-required`
+by default, plus `auto` and `full-access`). For OpenCode, run **LaTeX Comfort AI:
+Configure OpenCode Review** once per workspace so its `edit` permission resolves
+to `ask`.
+
 The history button keeps saved threads and records the files changed by each
 turn. Open a changed file from **History → Changes** to review it in VS Code's
 native diff editor. Threads resume through ACP when the CLI supports session
@@ -24,9 +31,14 @@ A turn can open all changed file diffs or restore its files. Files edited after
 the agent turn are skipped instead of overwritten.
 
 Agent replies render as Markdown, including headings, lists, tables, links and
-fenced code blocks. A completed turn with file changes opens inline review
-automatically, with per-hunk **Approve change** / **Reject change** actions and
-an **Approve all** status-bar action. Review advances through every changed file
+fenced code blocks. By default (`latexComfort.ai.agent.review.autoOpenDiff` is
+`false`), a completed turn with file changes shows a **`Review N change(s)`**
+button in the status bar (and **History → Changes** opens diffs); enable
+`autoOpenDiff` to open diffs automatically. Review opens VS Code's native diff
+editor (`vscode.diff`, comparing the pre-turn checkpoint against the live file)
+with per-hunk **Approve change** / **Reject change**, **Approve all in this
+file**, and **Close review** CodeLens actions plus **Approve all** and **Close
+agent review** status bar actions. Review advances through every changed file
 in order; closing it stops the queue. If a file changed after the turn, its
 automatic review is skipped so later user edits are never treated as agent
 changes.
