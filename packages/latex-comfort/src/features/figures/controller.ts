@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import * as vscode from "vscode";
+import { LATEX_SELECTOR } from "../../shared/latex-document";
 import {
   buildFigureSnippet,
   extensionForMime,
@@ -9,11 +10,6 @@ import {
 } from "./paste";
 
 const CONFIG_SECTION = "latexComfort.figures";
-const LATEX_SELECTOR: vscode.DocumentSelector = [
-  { language: "latex" },
-  { language: "tex" },
-  { language: "latex-expl3" },
-];
 const PASTE_MIME_TYPES = [
   "image/png",
   "image/jpeg",

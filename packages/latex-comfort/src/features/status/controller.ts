@@ -1,14 +1,9 @@
 import * as vscode from "vscode";
+import { isLatexEditor } from "../../shared/latex-document";
 import { countWords, wordCountLabel } from "./word-count";
 
 const CONFIG_SECTION = "latexComfort";
 const ENABLED_SETTING = "status.wordCount.enabled";
-const LATEX_LANGUAGES = new Set(["latex", "tex", "latex-expl3"]);
-
-function isLatexEditor(editor: vscode.TextEditor): boolean {
-  return LATEX_LANGUAGES.has(editor.document.languageId)
-    || /\.(?:tex|ltx)$/iu.test(editor.document.fileName);
-}
 
 export class WordCountStatusController implements vscode.Disposable {
   private readonly statusBar = vscode.window.createStatusBarItem(

@@ -1,17 +1,11 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { isLatexEditor } from "../../shared/latex-document";
 import { slugifyFigureName } from "../figures/paste";
 import { parseDelimitedTable, tableToBooktabsLatex } from "./convert";
 
 export const PASTE_TABLE_COMMAND = "latexComfort.tables.pasteFromClipboard";
 export const IMPORT_TABLE_COMMAND = "latexComfort.tables.importFile";
-
-const LATEX_LANGUAGES = new Set(["latex", "tex", "latex-expl3"]);
-
-function isLatexEditor(editor: vscode.TextEditor): boolean {
-  return LATEX_LANGUAGES.has(editor.document.languageId)
-    || /\.(?:tex|ltx)$/iu.test(editor.document.fileName);
-}
 
 async function pasteTableFromClipboard(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
