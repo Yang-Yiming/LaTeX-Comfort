@@ -8,7 +8,10 @@ export interface EditPromptRequest {
   languageId: string;
   contextBefore?: string;
   contextAfter?: string;
+  customMacros?: readonly string[];
 }
+
+const MAX_PROMPT_CUSTOM_MACROS = 100;
 
 const MODE_RULES: Record<EditMode, string> = {
   proofread:
@@ -30,12 +33,23 @@ export function buildEditPrompt(request: EditPromptRequest): {
   system: string;
   user: string;
 } {
+  const macros = request.customMacros
+    ? [
+        ...new Set(
+          request.customMacros.map((macro) => macro.trim()).filter(Boolean),
+        ),
+      ].slice(0, MAX_PROMPT_CUSTOM_MACROS)
+    : [];
+  const macroReference = macros.length
+    ? `Document custom LaTeX macros (preserve exact spelling): ${macros.join(", ")}`
+    : "";
+
   const context = [
-    request.contextBefore
-      ? `Context before (reference only):\n${request.contextBefore}`
+    request.contextBefore?.trim()
+      ? `Context before selection (read-only reference; do not repeat in output):\n${request.contextBefore}`
       : "",
-    request.contextAfter
-      ? `Context after (reference only):\n${request.contextAfter}`
+    request.contextAfter?.trim()
+      ? `Context after selection (read-only reference; do not repeat in output):\n${request.contextAfter}`
       : "",
   ]
     .filter(Boolean)
@@ -45,6 +59,7 @@ export function buildEditPrompt(request: EditPromptRequest): {
     `File: ${request.path}`,
     `Language: ${request.languageId}`,
     `Task: ${MODE_RULES[request.mode]}`,
+    macroReference,
     context,
     `Selected text to replace:\n${request.text}`,
     `Instruction: ${request.instruction.trim() || "Apply the task above."}`,

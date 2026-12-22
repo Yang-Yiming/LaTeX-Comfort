@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   COMMANDS,
@@ -22,6 +23,12 @@ import type {
 } from "./agent/types";
 import { getCoreApi } from "./core-api";
 import {
+  extractCustomMacrosFromSources,
+  hasDocumentClass,
+  isLatexLanguageId,
+} from "./diff/latex-guard";
+import {
+  readEditContextSettings,
   readProviderSettings,
   readReviewPresentation,
 } from "./model/vscode-settings";
@@ -132,18 +139,37 @@ export async function editSelection(controller: EditController): Promise<void> {
     return;
   }
 
-  await controller.start(selection, pick.mode, instruction, contextAround(editor));
+  const editContext = readEditContextSettings();
+  const surrounding = contextAround(editor, editContext.contextLines);
+  const customMacros = editContext.protectCustomMacros
+    ? collectCustomMacros(editor.document)
+    : undefined;
+
+  await controller.start(selection, pick.mode, instruction, {
+    ...surrounding,
+    ...(customMacros?.length ? { customMacros } : {}),
+  });
 }
 
-function contextAround(editor: vscode.TextEditor): {
+function contextAround(
+  editor: vscode.TextEditor,
+  contextLines: number,
+): {
   before: string;
   after: string;
 } {
+  if (contextLines <= 0) {
+    return { before: "", after: "" };
+  }
   const { document, selection } = editor;
-  const beforeLine = Math.max(0, selection.start.line - 20);
+  const beforeLine = Math.max(0, selection.start.line - contextLines);
   const afterLine = Math.min(
     document.lineCount - 1,
-    selection.end.line + 20,
+    selection.end.line + contextLines,
+  );
+  const maxCharsPerSide = Math.min(
+    16_000,
+    Math.max(4_000, contextLines * 200),
   );
   const before = document
     .getText(
@@ -152,7 +178,7 @@ function contextAround(editor: vscode.TextEditor): {
         selection.start,
       ),
     )
-    .slice(-4_000);
+    .slice(-maxCharsPerSide);
   const after = document
     .getText(
       new vscode.Range(
@@ -160,8 +186,59 @@ function contextAround(editor: vscode.TextEditor): {
         document.lineAt(afterLine).range.end,
       ),
     )
-    .slice(0, 4_000);
+    .slice(0, maxCharsPerSide);
   return { before, after };
+}
+
+function isMacroSourceDocument(document: vscode.TextDocument): boolean {
+  return (
+    isLatexLanguageId(document.languageId) ||
+    /\.(?:tex|sty)$/i.test(document.uri.path)
+  );
+}
+
+function sameWorkspaceScope(
+  active: vscode.TextDocument,
+  candidate: vscode.TextDocument,
+): boolean {
+  if (candidate.uri.scheme !== active.uri.scheme) {
+    return false;
+  }
+  const activeFolder = vscode.workspace.getWorkspaceFolder(active.uri);
+  if (activeFolder) {
+    const candidateFolder = vscode.workspace.getWorkspaceFolder(candidate.uri);
+    return candidateFolder?.uri.toString() === activeFolder.uri.toString();
+  }
+  if (active.uri.scheme === "file") {
+    return path.dirname(candidate.uri.fsPath) === path.dirname(active.uri.fsPath);
+  }
+  return false;
+}
+
+function collectCustomMacros(document: vscode.TextDocument): string[] {
+  if (!isLatexLanguageId(document.languageId)) {
+    return [];
+  }
+  const activeText = document.getText();
+  const sources = [activeText];
+
+  if (!hasDocumentClass(activeText)) {
+    const activeUri = document.uri.toString();
+    for (const candidate of vscode.workspace.textDocuments) {
+      if (candidate.isClosed || candidate.uri.toString() === activeUri) {
+        continue;
+      }
+      if (!isMacroSourceDocument(candidate)) {
+        continue;
+      }
+      if (!sameWorkspaceScope(document, candidate)) {
+        continue;
+      }
+      sources.push(candidate.getText());
+    }
+  }
+
+  return extractCustomMacrosFromSources(sources);
 }
 
 export function messageOf(error: unknown): string {

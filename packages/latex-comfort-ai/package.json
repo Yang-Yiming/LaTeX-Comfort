@@ -161,6 +161,18 @@
           "maximum": 2,
           "description": "Sampling temperature for OpenAI-compatible providers."
         },
+        "latexComfort.ai.contextLines": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Number of read-only lines before and after the selection sent to the AI for reference. Set to 0 to disable surrounding context."
+        },
+        "latexComfort.ai.protectCustomMacros": {
+          "type": "boolean",
+          "default": true,
+          "description": "Extract custom LaTeX macro definitions (\\newcommand, \\DeclareMathOperator, \\def, etc.) from the active document or open preamble files to preserve them in prompts and LaTeX guardrails."
+        },
         "latexComfort.ai.review.presentation": {
           "type": "string",
           "enum": [
