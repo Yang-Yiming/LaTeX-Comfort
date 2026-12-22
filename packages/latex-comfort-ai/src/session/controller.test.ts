@@ -140,4 +140,59 @@ describe("EditController", () => {
     expect(held?.heldReason).toContain("citation");
     expect(ready.selectedHunkIds).not.toContain(held!.id);
   });
+
+  it("passes surrounding context and customMacros to the prompt and guards custom macros", async () => {
+    const requests: Array<{ system: string; user: string }> = [];
+    const states: ReviewViewState[] = [];
+    const texSelection: SelectionContext = {
+      ...selection,
+      text: "This are \\RR space.",
+    };
+    const controller = new EditController({
+      provider: async () => ({
+        label: "test-provider",
+        provider: {
+          complete: async (request) => {
+            requests.push({ system: request.system, user: request.user });
+            return { text: "This is \\mathbb{R} space.", label: "model" };
+          },
+        },
+      }),
+      surface: {
+        render: vi.fn((state: ReviewViewState) => states.push(state)),
+        dispose: vi.fn(),
+      },
+      currentSnapshot: async () => ({
+        uri: texSelection.uri,
+        version: 1,
+        text: texSelection.text,
+      }),
+      applyEdit: async () => true,
+    });
+
+    await controller.start(texSelection, "polish", "", {
+      before: "\\section{Preliminaries}",
+      after: "Next sentence.",
+      customMacros: ["\\RR", "\\argmin"],
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.user).toContain("\\section{Preliminaries}");
+    expect(requests[0]?.user).toContain("Next sentence.");
+    expect(requests[0]?.user).toContain("\\RR, \\argmin");
+
+    const ready = states.at(-1);
+    expect(ready?.status).toBe("ready");
+    if (ready?.status !== "ready") throw new Error("expected ready state");
+    const proseHunk = ready.review.hunks.find(
+      (h) => texSelection.text.slice(h.from, h.to) === "are",
+    );
+    const macroHunk = ready.review.hunks.find(
+      (h) => texSelection.text.slice(h.from, h.to) === "\\RR",
+    );
+    expect(proseHunk?.heldReason).toBeUndefined();
+    expect(ready.selectedHunkIds).toContain(proseHunk!.id);
+    expect(macroHunk?.heldReason).toBe("Touches custom LaTeX macro");
+    expect(ready.selectedHunkIds).not.toContain(macroHunk!.id);
+  });
 });

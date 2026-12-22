@@ -5,7 +5,7 @@ import type {
 } from "@latex-comfort/shared";
 import { applyHunks } from "../diff/apply";
 import { diffHunks } from "../diff/diff";
-import { guardLatexHunks } from "../diff/latex-guard";
+import { guardLatexHunks, isLatexLanguageId } from "../diff/latex-guard";
 import { buildEditPrompt, preserveEdgeWhitespace } from "../model/prompt";
 import type { EditProvider } from "../model/provider";
 import {
@@ -25,6 +25,12 @@ import {
 export interface ReviewSurface {
   render(state: ReviewViewState): void;
   dispose(): void;
+}
+
+export interface EditStartContext {
+  before: string;
+  after: string;
+  customMacros?: readonly string[];
 }
 
 export interface EditControllerDeps {
@@ -60,7 +66,7 @@ export class EditController {
     selection: SelectionContext,
     mode: EditMode,
     instruction: string,
-    context: { before: string; after: string },
+    context: EditStartContext,
   ): Promise<void> {
     if (this.active) {
       this.render({
@@ -101,6 +107,9 @@ export class EditController {
         languageId: session.languageId,
         contextBefore: context.before,
         contextAfter: context.after,
+        ...(context.customMacros?.length
+          ? { customMacros: context.customMacros }
+          : {}),
       });
       const result = await provider.complete({
         system: prompt.system,
@@ -125,9 +134,13 @@ export class EditController {
         return;
       }
 
-      const isLatex = session.languageId === "latex" || session.languageId === "tex" || session.languageId === "latex-expl3";
+      const isLatex = isLatexLanguageId(session.languageId);
       const guarded = isLatex
-        ? guardLatexHunks(session.text, rawHunks, mode)
+        ? guardLatexHunks(session.text, rawHunks, mode, {
+            ...(context.customMacros?.length
+              ? { customMacros: context.customMacros }
+              : {}),
+          })
         : { hunks: rawHunks, defaultSelectedIds: allHunkIds(rawHunks) };
 
       this.active = {

@@ -1,4 +1,8 @@
-import type { ProviderSettings } from "@latex-comfort/shared";
+import {
+  DEFAULT_EDIT_CONTEXT_SETTINGS,
+  type EditContextSettings,
+  type ProviderSettings,
+} from "@latex-comfort/shared";
 import {
   getProviderPreset,
   type OpenAICompatibleProviderKind,
@@ -39,6 +43,28 @@ function validateCommon(settings: ProviderSettings): void {
   ) {
     throw new Error("temperature must be between 0 and 2.");
   }
+}
+
+export const MAX_CONTEXT_LINES = 200;
+
+/** Normalizes selection-edit context settings, clamping contextLines to 0..200. */
+export function resolveEditContextSettings(
+  raw: Partial<EditContextSettings> = {},
+): EditContextSettings {
+  const rawLines = raw.contextLines;
+  const contextLines =
+    typeof rawLines === "number" && Number.isFinite(rawLines)
+      ? Math.min(MAX_CONTEXT_LINES, Math.max(0, Math.floor(rawLines)))
+      : DEFAULT_EDIT_CONTEXT_SETTINGS.contextLines;
+  const protectCustomMacros =
+    typeof raw.protectCustomMacros === "boolean"
+      ? raw.protectCustomMacros
+      : DEFAULT_EDIT_CONTEXT_SETTINGS.protectCustomMacros;
+
+  return {
+    contextLines,
+    protectCustomMacros,
+  };
 }
 
 /** Validates user settings and converts them into the provider's runtime config. */

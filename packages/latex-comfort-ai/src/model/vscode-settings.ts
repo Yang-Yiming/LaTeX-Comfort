@@ -1,12 +1,18 @@
 import * as vscode from "vscode";
 import {
+  DEFAULT_EDIT_CONTEXT_SETTINGS,
   DEFAULT_PROVIDER_SETTINGS,
   PROVIDERS,
+  type EditContextSettings,
   type ProviderSettings,
 } from "@latex-comfort/shared";
 import { createOpenAICompatibleProvider } from "./openai-provider";
 import { createVscodeLmProvider } from "./vscode-lm-provider";
-import { resolveProviderConfig, type ProviderConfig } from "./config";
+import {
+  resolveEditContextSettings,
+  resolveProviderConfig,
+  type ProviderConfig,
+} from "./config";
 import { getProviderPreset } from "./presets";
 import { readProviderApiKey, storeProviderApiKey } from "./secrets";
 import {
@@ -21,6 +27,20 @@ export function readReviewPresentation(): ReviewPresentationSetting {
   return normalizeReviewPresentation(
     config.get<string>("review.presentation", "auto"),
   );
+}
+
+export function readEditContextSettings(): EditContextSettings {
+  const config = vscode.workspace.getConfiguration(SECTION);
+  return resolveEditContextSettings({
+    contextLines: config.get<number>(
+      "contextLines",
+      DEFAULT_EDIT_CONTEXT_SETTINGS.contextLines,
+    ),
+    protectCustomMacros: config.get<boolean>(
+      "protectCustomMacros",
+      DEFAULT_EDIT_CONTEXT_SETTINGS.protectCustomMacros,
+    ),
+  });
 }
 
 export function readProviderSettings(): ProviderSettings {

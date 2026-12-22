@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMMANDS,
+  DEFAULT_EDIT_CONTEXT_SETTINGS,
   DEFAULT_PROVIDER_SETTINGS,
   PAPER_COMMANDS,
   PROVIDERS,
@@ -44,6 +45,13 @@ describe("shared contracts", () => {
       model: "",
       maxChars: 12000,
       temperature: 0.2,
+    });
+  });
+
+  it("uses conservative edit context defaults", () => {
+    expect(DEFAULT_EDIT_CONTEXT_SETTINGS).toEqual({
+      contextLines: 20,
+      protectCustomMacros: true,
     });
   });
 

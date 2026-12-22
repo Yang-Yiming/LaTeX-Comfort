@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROVIDER_SETTINGS } from "@latex-comfort/shared";
-import { resolveProviderConfig } from "./config";
+import {
+  DEFAULT_EDIT_CONTEXT_SETTINGS,
+  DEFAULT_PROVIDER_SETTINGS,
+} from "@latex-comfort/shared";
+import { resolveEditContextSettings, resolveProviderConfig } from "./config";
 
 describe("resolveProviderConfig", () => {
   it("uses the VS Code language model without an API key", () => {
@@ -115,5 +118,66 @@ describe("resolveProviderConfig", () => {
         undefined,
       ),
     ).toThrow("DeepSeek API key");
+  });
+});
+
+describe("resolveEditContextSettings", () => {
+  it("returns defaults when settings are omitted", () => {
+    expect(resolveEditContextSettings()).toEqual(DEFAULT_EDIT_CONTEXT_SETTINGS);
+    expect(resolveEditContextSettings({})).toEqual({
+      contextLines: 20,
+      protectCustomMacros: true,
+    });
+  });
+
+  it("clamps contextLines to 0..200 and floors fractional values", () => {
+    expect(resolveEditContextSettings({ contextLines: 0 })).toEqual({
+      contextLines: 0,
+      protectCustomMacros: true,
+    });
+    expect(resolveEditContextSettings({ contextLines: -15 })).toEqual({
+      contextLines: 0,
+      protectCustomMacros: true,
+    });
+    expect(resolveEditContextSettings({ contextLines: 200 })).toEqual({
+      contextLines: 200,
+      protectCustomMacros: true,
+    });
+    expect(resolveEditContextSettings({ contextLines: 500 })).toEqual({
+      contextLines: 200,
+      protectCustomMacros: true,
+    });
+    expect(resolveEditContextSettings({ contextLines: 12.9 })).toEqual({
+      contextLines: 12,
+      protectCustomMacros: true,
+    });
+  });
+
+  it("falls back to defaults for non-finite contextLines", () => {
+    expect(resolveEditContextSettings({ contextLines: Number.NaN })).toEqual({
+      contextLines: 20,
+      protectCustomMacros: true,
+    });
+    expect(
+      resolveEditContextSettings({ contextLines: Number.POSITIVE_INFINITY }),
+    ).toEqual({
+      contextLines: 20,
+      protectCustomMacros: true,
+    });
+    expect(
+      resolveEditContextSettings({ contextLines: Number.NEGATIVE_INFINITY }),
+    ).toEqual({
+      contextLines: 20,
+      protectCustomMacros: true,
+    });
+  });
+
+  it("respects protectCustomMacros flag", () => {
+    expect(
+      resolveEditContextSettings({ contextLines: 40, protectCustomMacros: false }),
+    ).toEqual({
+      contextLines: 40,
+      protectCustomMacros: false,
+    });
   });
 });

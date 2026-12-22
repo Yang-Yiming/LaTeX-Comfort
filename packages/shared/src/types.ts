@@ -43,6 +43,16 @@ export const DEFAULT_PROVIDER_SETTINGS: ProviderSettings = {
   temperature: 0.2,
 };
 
+export interface EditContextSettings {
+  contextLines: number;
+  protectCustomMacros: boolean;
+}
+
+export const DEFAULT_EDIT_CONTEXT_SETTINGS: EditContextSettings = {
+  contextLines: 20,
+  protectCustomMacros: true,
+};
+
 export interface Hunk {
   id: number;
   from: number;
