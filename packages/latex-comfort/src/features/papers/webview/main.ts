@@ -1,3 +1,4 @@
+import { citationText } from "../edit";
 import type { DuplicateMatchReason, PaperRecord } from "../model";
 import type {
   PaperFilter,
@@ -30,6 +31,7 @@ let hostState: PapersWebviewState = {
   errors: [],
   filter: "all",
   sort: "author",
+  defaultCiteCommand: "cite",
 };
 
 let searchQuery = typeof restored?.search === "string" ? restored.search : "";
@@ -291,12 +293,13 @@ function submitLookup(): void {
 
 function renderPaperCard(paper: PaperRecord): HTMLElement {
   const expanded = expandedKey === paper.key;
+  const citeSnippet = citationText(paper.key, hostState.defaultCiteCommand);
   const card = el("article", `paper-card${expanded ? " is-expanded" : ""}`);
   card.draggable = true;
   card.tabIndex = 0;
 
   card.addEventListener("dragstart", (event) => {
-    event.dataTransfer?.setData("text/plain", `\\cite{${paper.key}}`);
+    event.dataTransfer?.setData("text/plain", citeSnippet);
   });
 
   const toggleExpand = () => {
@@ -342,10 +345,13 @@ function renderPaperCard(paper: PaperRecord): HTMLElement {
   actions.append(
     button("Cite", "action-btn is-primary", () => {
       vscode.postMessage({ type: "insertCitation", key: paper.key });
-    }, `Insert \\cite{${paper.key}}`),
+    }, `Insert ${citeSnippet}`),
     button("Copy", "action-btn", () => {
       vscode.postMessage({ type: "copyKey", key: paper.key });
     }, "Copy citation key"),
+    button("Rename", "action-btn", () => {
+      vscode.postMessage({ type: "renameKey", key: paper.key });
+    }, `Rename citation key ${paper.key}`),
     button(".bib", "action-btn", () => {
       vscode.postMessage({ type: "openEntry", key: paper.key });
     }, `Open ${paper.path}:${paper.line}`),

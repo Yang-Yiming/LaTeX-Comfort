@@ -151,6 +151,11 @@
         "category": "LaTeX Comfort"
       },
       {
+        "command": "latexComfort.papers.renameKey",
+        "title": "Rename Citation Key",
+        "category": "LaTeX Comfort"
+      },
+      {
         "command": "latexComfort.papers.openLink",
         "title": "Open Paper Link",
         "category": "LaTeX Comfort"
@@ -220,6 +225,19 @@
           "type": "string",
           "default": "",
           "description": "Workspace-folder-relative path to the bibliography used by the Papers view. Leave empty to detect it from LaTeX source or the only .bib file."
+        },
+        "latexComfort.papers.defaultCiteCommand": {
+          "type": "string",
+          "default": "cite",
+          "examples": [
+            "cite",
+            "citep",
+            "citet",
+            "autocite",
+            "textcite",
+            "parencite"
+          ],
+          "description": "Default LaTeX citation command used when inserting or dragging citations (e.g. cite, citep, citet, autocite, textcite, parencite, or starred forms like citep*). A leading backslash is optional."
         },
         "latexComfort.papers.contactEmail": {
           "type": "string",
@@ -373,6 +391,9 @@
         },
         {
           "command": "latexComfort.papers.copyKey"
+        },
+        {
+          "command": "latexComfort.papers.renameKey"
         },
         {
           "command": "latexComfort.papers.openLink"

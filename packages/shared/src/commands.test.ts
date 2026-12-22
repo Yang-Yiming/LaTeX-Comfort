@@ -27,6 +27,7 @@ describe("shared contracts", () => {
     expect(PAPER_COMMANDS.search).toBe("latexComfort.papers.search");
     expect(PAPER_COMMANDS.filter).toBe("latexComfort.papers.filter");
     expect(PAPER_COMMANDS.insertCitation).toBe("latexComfort.papers.insertCitation");
+    expect(PAPER_COMMANDS.renameKey).toBe("latexComfort.papers.renameKey");
     expect(Object.values(PAPER_COMMANDS).every((id) => id.startsWith("latexComfort.papers."))).toBe(true);
   });
 

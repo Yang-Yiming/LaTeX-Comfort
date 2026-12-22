@@ -31,6 +31,7 @@ export const PAPER_COMMANDS = {
   insertCitation: "latexComfort.papers.insertCitation",
   openEntry: "latexComfort.papers.openEntry",
   copyKey: "latexComfort.papers.copyKey",
+  renameKey: "latexComfort.papers.renameKey",
   openLink: "latexComfort.papers.openLink",
   selectBibliography: "latexComfort.papers.selectBibliography",
 } as const;
