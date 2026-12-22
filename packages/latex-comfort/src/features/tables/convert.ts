@@ -1,3 +1,5 @@
+import { escapeSnippetText } from "../snippets/escape";
+
 function isMarkdownSeparator(line: string): boolean {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
   const cells = trimmed.split("|").map((cell) => cell.trim());
@@ -48,6 +50,70 @@ function parseCsvRow(line: string): string[] {
   return cells;
 }
 
+function countUnquotedDelimiter(line: string, delimiter: string): number {
+  let count = 0;
+  let inQuotes = false;
+  let atFieldStart = true;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index]!;
+    if (inQuotes) {
+      if (char === '"') {
+        if (line[index + 1] === '"') {
+          index += 1;
+        } else {
+          inQuotes = false;
+        }
+      }
+      continue;
+    }
+
+    if (char === '"' && atFieldStart) {
+      inQuotes = true;
+      atFieldStart = false;
+    } else if (char === delimiter) {
+      count += 1;
+      atFieldStart = true;
+    } else if (char === "," || char === "\t") {
+      atFieldStart = true;
+    } else if (char !== " ") {
+      atFieldStart = false;
+    }
+  }
+
+  return count;
+}
+
+function isConsistentCounts(counts: readonly number[]): boolean {
+  const nonZero = counts.filter((n) => n > 0);
+  if (nonZero.length === 0) return false;
+  const first = nonZero[0]!;
+  return nonZero.every((n) => n === first);
+}
+
+function detectDelimiter(lines: readonly string[]): "\t" | "," | undefined {
+  const tabCounts = lines.map((line) => countUnquotedDelimiter(line, "\t"));
+  const commaCounts = lines.map((line) => countUnquotedDelimiter(line, ","));
+  const tabLines = tabCounts.filter((n) => n > 0).length;
+  const commaLines = commaCounts.filter((n) => n > 0).length;
+
+  if (tabLines === 0 && commaLines === 0) return undefined;
+  if (tabLines > 0 && commaLines === 0) return "\t";
+  if (commaLines > 0 && tabLines === 0) return ",";
+
+  if (tabLines !== commaLines) {
+    return tabLines > commaLines ? "\t" : ",";
+  }
+
+  const tabsConsistent = isConsistentCounts(tabCounts);
+  const commasConsistent = isConsistentCounts(commaCounts);
+  if (tabsConsistent !== commasConsistent) {
+    return tabsConsistent ? "\t" : ",";
+  }
+
+  return "\t";
+}
+
 export function parseDelimitedTable(raw: string): string[][] {
   const lines = raw
     .replace(/\r\n?/g, "\n")
@@ -58,12 +124,15 @@ export function parseDelimitedTable(raw: string): string[][] {
   let rows: string[][];
   if (lines.length >= 2 && lines[0]!.includes("|") && isMarkdownSeparator(lines[1]!)) {
     rows = parseMarkdownTable(lines);
-  } else if (lines.some((line) => line.includes("\t"))) {
-    rows = lines.map((line) => line.split("\t").map((cell) => cell.trim()));
-  } else if (lines.some((line) => line.includes(","))) {
-    rows = lines.map(parseCsvRow);
   } else {
-    return [];
+    const delimiter = detectDelimiter(lines);
+    if (delimiter === "\t") {
+      rows = lines.map((line) => line.split("\t").map((cell) => cell.trim()));
+    } else if (delimiter === ",") {
+      rows = lines.map(parseCsvRow);
+    } else {
+      return [];
+    }
   }
 
   const maxCols = rows.reduce((max, row) => Math.max(max, row.length), 0);
@@ -123,26 +192,37 @@ export function tableToBooktabsLatex(
 ): string {
   if (rows.length === 0) return "";
   const align = inferColumnAlignment(rows);
+  const asSnippet = Boolean(options.asSnippet);
+  const lit = (text: string) => (asSnippet ? escapeSnippetText(text) : text);
+
   const formatRow = (row: readonly string[]) =>
-    `    ${row.map(escapeLatexTableCell).join(" & ")} \\\\`;
-  const caption = options.caption ?? (options.asSnippet ? "${1:Table caption}" : "Table caption");
-  const labelSlug = options.label ?? (options.asSnippet ? "${2:results}" : "results");
+    lit(`    ${row.map(escapeLatexTableCell).join(" & ")} \\\\`);
+  const caption = options.caption !== undefined
+    ? lit(options.caption)
+    : asSnippet
+      ? "${1:Table caption}"
+      : "Table caption";
+  const labelSlug = options.label !== undefined
+    ? lit(options.label)
+    : asSnippet
+      ? "${2:results}"
+      : "results";
 
   const lines = [
-    "\\begin{table}[htbp]",
-    "  \\centering",
-    `  \\caption{${caption}}`,
-    `  \\label{tab:${labelSlug}}`,
-    `  \\begin{tabular}{${align}}`,
-    "    \\toprule",
+    lit("\\begin{table}[htbp]"),
+    lit("  \\centering"),
+    `${lit("  \\caption{")}${caption}}`,
+    `${lit("  \\label{tab:")}${labelSlug}}`,
+    lit(`  \\begin{tabular}{${align}}`),
+    lit("    \\toprule"),
     formatRow(rows[0]!),
   ];
   if (rows.length > 1) {
-    lines.push("    \\midrule");
+    lines.push(lit("    \\midrule"));
     for (const row of rows.slice(1)) {
       lines.push(formatRow(row));
     }
   }
-  lines.push("    \\bottomrule", "  \\end{tabular}", "\\end{table}");
+  lines.push(lit("    \\bottomrule"), lit("  \\end{tabular}"), lit("\\end{table}"));
   return lines.join("\n");
 }

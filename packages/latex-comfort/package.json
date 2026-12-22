@@ -182,13 +182,13 @@
         "command": "latexComfort.toggleBold",
         "key": "ctrl+b",
         "mac": "cmd+b",
-        "when": "editorTextFocus && !editorReadOnly && editorHasSelection && editorLangId =~ /^(latex|tex|latex-expl3)$/ && config.latexComfort.keybindings.boldOnSelection"
+        "when": "editorTextFocus && !editorReadonly && editorHasSelection && editorLangId =~ /^(latex|tex|latex-expl3)$/ && config.latexComfort.keybindings.boldOnSelection"
       },
       {
         "command": "latexComfort.toggleEmphasis",
         "key": "ctrl+i",
         "mac": "cmd+i",
-        "when": "editorTextFocus && !editorReadOnly && editorHasSelection && editorLangId =~ /^(latex|tex|latex-expl3)$/ && config.latexComfort.keybindings.emphasisOnSelection"
+        "when": "editorTextFocus && !editorReadonly && editorHasSelection && editorLangId =~ /^(latex|tex|latex-expl3)$/ && config.latexComfort.keybindings.emphasisOnSelection"
       }
     ],
     "snippets": [

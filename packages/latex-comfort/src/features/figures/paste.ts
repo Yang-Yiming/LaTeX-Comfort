@@ -1,3 +1,6 @@
+import { posix } from "node:path";
+import { escapeSnippetPlaceholder, escapeSnippetText } from "../snippets/escape";
+
 const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   "image/png": ".png",
   "image/jpeg": ".jpg",
@@ -68,6 +71,40 @@ export function nextFigureFileName(
   return `${stem}-${suffix}${extension}`;
 }
 
+/**
+ * Validates and normalizes the `latexComfort.figures.directory` setting into a safe
+ * workspace-relative POSIX directory path. Returns `undefined` for absolute paths or
+ * paths containing `..` traversal segments.
+ */
+export function resolveFiguresDirectory(raw: string | undefined): string | undefined {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "figures";
+  if (trimmed.includes("\0")) return undefined;
+
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\") || /^[A-Za-z]:/.test(trimmed)) {
+    return undefined;
+  }
+
+  const posixRaw = trimmed.replace(/\\/g, "/");
+  if (posixRaw.split("/").some((segment) => segment === "..")) {
+    return undefined;
+  }
+
+  const normalized = posix.normalize(posixRaw).replace(/\/+$/g, "");
+  if (!normalized || normalized === ".") return ".";
+
+  if (
+    normalized.startsWith("/")
+    || normalized === ".."
+    || normalized.startsWith("../")
+    || normalized.split("/").some((segment) => segment === "..")
+  ) {
+    return undefined;
+  }
+
+  return normalized;
+}
+
 export function buildFigureSnippet(options: {
   relativePath: string;
   labelSlug: string;
@@ -75,13 +112,13 @@ export function buildFigureSnippet(options: {
 }): string {
   const posixPath = options.relativePath.replace(/\\/g, "/");
   const width = options.width.trim() || "0.8\\linewidth";
-  const label = slugifyFigureName(options.labelSlug);
+  const label = escapeSnippetPlaceholder(slugifyFigureName(options.labelSlug));
   return [
-    "\\begin{figure}[htbp]",
-    "  \\centering",
-    `  \\includegraphics[width=${width}]{${posixPath}}`,
-    "  \\caption{${1:Caption}}",
-    `  \\label{fig:\${2:${label}}}`,
-    "\\end{figure}",
+    escapeSnippetText("\\begin{figure}[htbp]"),
+    escapeSnippetText("  \\centering"),
+    escapeSnippetText(`  \\includegraphics[width=${width}]{${posixPath}}`),
+    `${escapeSnippetText("  \\caption{")}\${1:Caption}}`,
+    `${escapeSnippetText("  \\label{fig:")}\${2:${label}}}`,
+    escapeSnippetText("\\end{figure}"),
   ].join("\n");
 }

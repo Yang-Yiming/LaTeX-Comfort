@@ -68,6 +68,10 @@ export class CompileProblemsController implements vscode.Disposable {
   }
 
   private refresh(): void {
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
     const previousCount = this.problems.length;
     const active = vscode.window.activeTextEditor;
     const activeFolder = active && vscode.workspace.getWorkspaceFolder(active.document.uri);
@@ -107,6 +111,7 @@ export class CompileProblemsController implements vscode.Disposable {
   }
 
   private async show(): Promise<void> {
+    this.refresh();
     if (this.problems.length === 0) {
       void vscode.window.showInformationMessage("No LaTeX compile problems found.");
       return;

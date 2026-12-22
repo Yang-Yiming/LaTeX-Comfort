@@ -21,11 +21,13 @@ export type PreflightProjectInput = {
   hasBbl: boolean;
 };
 
-const REF_PATTERN = /\\([A-Za-z]*ref)\*?(?:\[[^\]]*\]\s*)*\{([^}]*)\}/gi;
+const REF_PATTERN = /\\(?!(?:hyper|h)ref\b)([A-Za-z]*ref)\*?(?:\[[^\]]*\]\s*)*\{([^}]*)\}/gi;
+const HYPERREF_PATTERN = /\\hyperref\*?\s*\[([^\]]*)\]/gi;
 const INCLUDE_GRAPHICS_PATTERN = /\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}/g;
+const GRAPHICS_PATH_PATTERN = /\\graphicspath\s*\{/g;
 const INPUT_FILE_PATTERN = /\\(?:input|include)\{([^}]*)\}/g;
 const THANKS_OR_ACK_PATTERN = /\\thanks\s*\{|\\section\*?\s*\{\s*Acknowledg(?:e)?ments?\s*\}/i;
-const REPO_URL_PATTERN = /https?:\/\/(?:www\.)?(?:github|gitlab)\.com\/[^\s}]+/i;
+const REPO_URL_PATTERN = /https?:\/\/(?:www\.)?(?:github|gitlab)\.com\/[^\s}]+/gi;
 const TODO_COMMAND_PATTERN = /\\todo(?:\[[^\]]*\])?\{([^}]*)\}|\\textcolor\{red\}\{([^}]*)\}/i;
 const GRAPHIC_EXTENSIONS = ["", ".pdf", ".png", ".jpg", ".jpeg", ".eps"];
 
@@ -45,19 +47,73 @@ function splitLineComment(line: string): { code: string; comment: string } {
   return { code: line.slice(0, index), comment: line.slice(index + 1) };
 }
 
+function extractGraphicsPaths(texFiles: readonly { path: string; content: string }[]): string[] {
+  const dirs = new Set<string>();
+
+  for (const tex of texFiles) {
+    const codeOnly = tex.content
+      .split(/\r?\n/)
+      .map((line) => splitLineComment(line).code)
+      .join("\n");
+    const texDir = posix.dirname(tex.path.replace(/\\/g, "/"));
+
+    GRAPHICS_PATH_PATTERN.lastIndex = 0;
+    for (let match = GRAPHICS_PATH_PATTERN.exec(codeOnly); match; match = GRAPHICS_PATH_PATTERN.exec(codeOnly)) {
+      const openIndex = match.index + match[0].length - 1;
+      let depth = 1;
+      let cursor = openIndex + 1;
+      while (cursor < codeOnly.length && depth > 0) {
+        const ch = codeOnly[cursor];
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
+        cursor += 1;
+      }
+      if (depth !== 0) continue;
+
+      const body = codeOnly.slice(openIndex + 1, cursor - 1);
+      for (const entry of body.matchAll(/\{([^{}]+)\}/g)) {
+        const cleaned = (entry[1] ?? "")
+          .trim()
+          .replace(/^["']|["']$/g, "")
+          .replace(/\\/g, "/");
+        if (!cleaned) continue;
+
+        const normalized = posix.normalize(cleaned).replace(/^\.\//, "").replace(/\/+$/g, "");
+        if (normalized && normalized !== ".") {
+          dirs.add(normalized);
+        }
+        if (texDir && texDir !== ".") {
+          const fromTexDir = posix.normalize(posix.join(texDir, cleaned)).replace(/^\.\//, "").replace(/\/+$/g, "");
+          if (fromTexDir && fromTexDir !== ".") {
+            dirs.add(fromTexDir);
+          }
+        }
+      }
+    }
+  }
+
+  return [...dirs];
+}
+
 function resolveProjectAsset(
   sourceFile: string,
   refPath: string,
   extensions: readonly string[],
   exactSet: ReadonlySet<string>,
   lowerMap: ReadonlyMap<string, string>,
+  searchDirs: readonly string[] = [],
 ): { kind: "exact" } | { kind: "case-mismatch"; actual: string } | { kind: "missing" } {
   const cleaned = refPath.trim().replace(/^["']|["']$/g, "").replace(/\\/g, "/");
   if (!cleaned) return { kind: "exact" };
 
   const sourceDir = posix.dirname(sourceFile);
+  const bases = [
+    cleaned,
+    ...(sourceDir !== "." ? [posix.normalize(posix.join(sourceDir, cleaned))] : []),
+    ...searchDirs.map((dir) => posix.normalize(posix.join(dir, cleaned))),
+  ];
   const candidates: string[] = [];
-  for (const base of [cleaned, sourceDir !== "." ? posix.normalize(posix.join(sourceDir, cleaned)) : cleaned]) {
+  for (const base of bases) {
     const normalized = posix.normalize(base).replace(/^\.\//, "");
     for (const ext of extensions) {
       candidates.push(ext && !normalized.toLowerCase().endsWith(ext) ? `${normalized}${ext}` : normalized);
@@ -85,6 +141,7 @@ export function runSubmissionPreflight(input: PreflightProjectInput): PreflightI
   const definedLabels = new Map<string, { file: string; line: number }>();
   const referencedLabels = new Map<string, Array<{ file: string; line: number }>>();
   const citedKeys = new Map<string, Array<{ file: string; line: number }>>();
+  const graphicsDirs = extractGraphicsPaths(input.texFiles);
   let totalCitations = 0;
 
   for (const tex of input.texFiles) {
@@ -130,8 +187,8 @@ export function runSubmissionPreflight(input: PreflightProjectInput): PreflightI
         });
       }
 
-      const repoMatch = REPO_URL_PATTERN.exec(code);
-      if (repoMatch) {
+      REPO_URL_PATTERN.lastIndex = 0;
+      for (let repoMatch = REPO_URL_PATTERN.exec(code); repoMatch; repoMatch = REPO_URL_PATTERN.exec(code)) {
         issues.push({
           category: "anonymity",
           severity: "warning",
@@ -143,7 +200,6 @@ export function runSubmissionPreflight(input: PreflightProjectInput): PreflightI
 
       REF_PATTERN.lastIndex = 0;
       for (let match = REF_PATTERN.exec(code); match; match = REF_PATTERN.exec(code)) {
-        if ((match[1] ?? "").toLowerCase() === "href") continue;
         const keys = (match[2] ?? "")
           .split(",")
           .map((key) => key.trim())
@@ -155,10 +211,19 @@ export function runSubmissionPreflight(input: PreflightProjectInput): PreflightI
         }
       }
 
+      HYPERREF_PATTERN.lastIndex = 0;
+      for (let match = HYPERREF_PATTERN.exec(code); match; match = HYPERREF_PATTERN.exec(code)) {
+        const key = (match[1] ?? "").trim();
+        if (!key) continue;
+        const list = referencedLabels.get(key) ?? [];
+        list.push({ file: tex.path, line: lineNum });
+        referencedLabels.set(key, list);
+      }
+
       INCLUDE_GRAPHICS_PATTERN.lastIndex = 0;
       for (let match = INCLUDE_GRAPHICS_PATTERN.exec(code); match; match = INCLUDE_GRAPHICS_PATTERN.exec(code)) {
         const refPath = (match[1] ?? "").trim();
-        const status = resolveProjectAsset(tex.path, refPath, GRAPHIC_EXTENSIONS, exactFiles, lowerFiles);
+        const status = resolveProjectAsset(tex.path, refPath, GRAPHIC_EXTENSIONS, exactFiles, lowerFiles, graphicsDirs);
         if (status.kind === "case-mismatch") {
           issues.push({
             category: "arxiv",
