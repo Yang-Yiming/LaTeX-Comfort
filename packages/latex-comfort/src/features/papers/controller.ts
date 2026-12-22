@@ -143,14 +143,6 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         const document = event.document;
         if (this.bibliographyUri && document.uri.toString() === this.bibliographyUri.toString()) {
           this.scheduleRefresh();
-          return;
-        }
-        if (
-          this.currentFolder
-          && isLatexDocument(document)
-          && vscode.workspace.getWorkspaceFolder(document.uri)?.uri.toString() === this.currentFolder.uri.toString()
-        ) {
-          this.scheduleRefresh(300);
         }
       }),
       vscode.workspace.onDidCloseTextDocument((document) => {

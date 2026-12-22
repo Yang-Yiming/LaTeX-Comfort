@@ -7,8 +7,10 @@ LaTeX Comfort's Papers view is a project-scoped bibliography explorer. It reads 
 - Displays the entries from the project's primary `.bib` file in a Papers Webview sidebar.
 - Filters entries live with an inline search bar matching title, author, citation key, venue, year, DOI, arXiv ID, or URL.
 - Provides filter pills (`All`, `Cited`, `Uncited`) with live counts and a sort selector (`Author`, `Year ↓`, `Most cited`, `Bib order`).
-- Renders expandable paper cards with quick actions (`Cite`, `Copy`, `.bib`, `Link`) plus full authors, abstract, a clickable citation occurrence jump list (`In this project`) across workspace `.tex` and `.ltx` files, and collapsible raw BibTeX.
-- Supports drag-and-drop citation insertion: drag a paper card into an editor to insert `\cite{key}`.
+- Renders expandable paper cards with quick actions (`Cite`, `Copy`, `Rename`, `.bib`, `Link`) plus full authors, abstract, a clickable citation occurrence jump list (`In this project`) across workspace `.tex` and `.ltx` files, and collapsible raw BibTeX.
+- Opens a keyboard-first Spotlight-style **Papers Launcher** (**LaTeX Comfort: Open Papers Launcher**) to filter, sort, jump to citations, quick-add papers, or insert citations without opening the sidebar.
+- Supports atomic workspace-wide citation key renaming (**LaTeX Comfort: Rename Citation Key**, card **Rename** button, or `F2` on a known `\cite{...}` key) across `.bib` and `.tex`/`.ltx` files.
+- Supports drag-and-drop citation insertion using `latexComfort.papers.defaultCiteCommand` (default `cite`).
 - Includes an inline **Add Paper** drawer accepting a DOI, DOI URL, arXiv ID/URL, paper title, or BibTeX entry — with a Crossref title candidate picker, duplicate warning banner (matching DOI, arXiv ID, citation key, or title/year with `Insert Citation` / `Open .bib` actions), editable citation key, collapsible BibTeX preview, and `Add` / `Add & Cite` buttons. Falls back to VS Code's InputBox/QuickPick flow when the Papers view has not been opened.
 - Recovers leniently from BibTeX syntax errors, surfacing `Open line N` warning banners while keeping valid entries usable.
 - Completes citation keys while typing common `\cite`-family commands.
@@ -32,12 +34,14 @@ In a multi-root workspace, Papers follows the workspace folder of the active edi
 
 ## Commands
 
+- **LaTeX Comfort: Open Papers Launcher**
 - **LaTeX Comfort: Add Paper…**
 - **LaTeX Comfort: Search Papers**
 - **LaTeX Comfort: Filter Papers**
 - **LaTeX Comfort: Insert Citation**
 - **LaTeX Comfort: Open Bibliography Entry**
 - **LaTeX Comfort: Copy Citation Key**
+- **LaTeX Comfort: Rename Citation Key**
 - **LaTeX Comfort: Open Paper Link**
 - **LaTeX Comfort: Refresh Papers**
 - **LaTeX Comfort: Select Bibliography**
@@ -46,17 +50,17 @@ In a multi-root workspace, Papers follows the workspace folder of the active edi
 
 ```json
 "latexComfort.papers.bibliographyPath": "",
+"latexComfort.papers.defaultCiteCommand": "cite",
 "latexComfort.papers.contactEmail": ""
 ```
 
-`bibliographyPath` is workspace-folder-relative. `contactEmail` is optional and is sent to Crossref and arXiv for polite API usage.
+`bibliographyPath` is workspace-folder-relative. `defaultCiteCommand` sets the citation command used when inserting or dragging citations (leading `\` optional; starred forms such as `citep*` are supported). `contactEmail` is optional and is sent to Crossref and arXiv for polite API usage.
 
 ## Current limits
 
 Current limits:
 
 - full-text downloads or a PDF/Markdown reader;
-- citation-key rename across source files;
 - paper notes;
 - Zotero database browsing;
 - linked-library synchronization;

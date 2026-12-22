@@ -30,7 +30,7 @@ If you open a project directly over `overleaf-workshop://`, **LaTeX Comfort** in
 
 The AI extension currently includes:
 
-- **Selection editing** — select text and run **LaTeX Comfort AI: Edit Selection…** (`Cmd+Alt+K` on macOS, `Ctrl+Alt+K` elsewhere), choose **Proofread**, **Polish**, **Tighten**, **Academic English**, or **Rewrite…**, then review a word-level diff and accept or discard individual changes. The document is not modified until you accept. Leading/trailing selection whitespace is preserved automatically, and **LaTeX protection guardrails** hold hunks that touch math, citations, labels/refs, environments, or comments unchecked for explicit opt-in during Proofread, Polish, and Tighten.
+- **Selection editing** — select text and run **LaTeX Comfort AI: Edit Selection…** (`Cmd+Alt+K` on macOS, `Ctrl+Alt+K` elsewhere), choose **Proofread**, **Polish**, **Tighten**, **Academic English**, or **Rewrite…**, then review a word-level diff and accept or discard individual changes. The document is not modified until you accept. Leading/trailing selection whitespace is preserved automatically, surrounding read-only context is configurable via `latexComfort.ai.contextLines` (default `20`; `0` disables), and **LaTeX protection guardrails** hold hunks that touch math, citations, labels/refs, environments, comments, or custom macros (`latexComfort.ai.protectCustomMacros`, default `true`) unchecked for explicit opt-in during Proofread, Polish, and Tighten.
 - **Review surfaces** — **LaTeX Comfort AI: Configure Review Surface** (`latexComfort.ai.review.presentation`) switches the selection diff in stable `latex-comfort-ai` between `auto`, `inline` (native decorations + CodeLens), and `sidePanel` (review card beside the editor). The `editorInset` surface is available in `latex-comfort-ai-experimental` only. See `docs/review-surfaces.md`.
 - **Providers** — **LaTeX Comfort AI: Configure Provider** supports four built-in providers: **VS Code Language Model** (`vscode-lm`), **DeepSeek** (`deepseek`), **OpenCode Go** (`opencode-go`), and **OpenAI-compatible API** (`openai-compatible`, such as OpenAI, Ollama, or LM Studio). API keys are stored in VS Code SecretStorage.
 - **Agent panel** — **LaTeX Comfort AI: Open Agent** talks to a locally installed OpenCode or Codex agent over ACP: model selection, inline tool activity and permission requests, saved thread history, remote sessions, per-turn native diff reviews (via the **`Review N change(s)`** status bar button by default, or automatically when `latexComfort.ai.agent.review.autoOpenDiff` is enabled), and fail-closed restore of the files a turn changed.
@@ -57,7 +57,7 @@ Common `Makefile` targets:
 - `make package` — build and package all VSIX files (`make package-core`, `make package-stable`, `make package-experimental`).
 - `make install` — build, package, and install core + AI extension (`AI_VARIANT=experimental` by default). Use `make install-stable` or `make install-experimental` to pick a specific AI variant.
 
-Configurable `Makefile` variables: `CODE` (default `code`), `PROFILE` (default `Latex`), `VERSION` (default `0.1.0`), and `AI_VARIANT` (`experimental` or `stable`, default `experimental`).
+Configurable `Makefile` variables: `CODE` (default `code`), `VERSION` (default `0.1.0`), and `AI_VARIANT` (`experimental` or `stable`, default `experimental`).
 
 Build outputs:
 

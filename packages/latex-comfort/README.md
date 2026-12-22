@@ -29,8 +29,11 @@ Core quality-of-life improvements for LaTeX writing in VS Code.
 - Project-scoped Papers Webview sidebar backed by the project `.bib` file:
   inline search, `All` / `Cited` / `Uncited` filter pills, sorting (`Author`,
   `Year ↓`, `Most cited`, `Bib order`), expandable cards with citation
-  occurrence jump lists, drag-and-drop `\cite{key}` insertion, and lenient
-  BibTeX recovery.
+  occurrence jump lists, drag-and-drop citation insertion (configurable via
+  `latexComfort.papers.defaultCiteCommand`), **Rename** citation key across
+  `.bib` and workspace `.tex`/`.ltx` files (plus `F2` rename provider), a
+  Spotlight-style quick launcher (**LaTeX Comfort: Open Papers Launcher**),
+  and lenient BibTeX recovery.
 - Inline Add Paper drawer (DOI, arXiv ID, title, or BibTeX) with duplicate
   detection, editable citation keys, BibTeX preview, and `Add` / `Add & Cite`,
   plus `\cite` completion, hover metadata, and Go to Definition.
@@ -59,6 +62,7 @@ shortcuts can be disabled independently in Settings.
 - `latexComfort.keybindings.emphasisOnSelection` (default: `true`) — use `Cmd+I` / `Ctrl+I` to toggle `\emph` or remove `\textit` on a LaTeX selection.
 - `latexComfort.status.wordCount.enabled` (default: `true`) — show the live word count for the active LaTeX file or selection.
 - `latexComfort.papers.bibliographyPath` (default: `""`) — workspace-folder-relative path to the bibliography used by the Papers view; leave empty to detect automatically.
+- `latexComfort.papers.defaultCiteCommand` (default: `"cite"`) — default LaTeX citation command used when inserting or dragging citations (e.g. `cite`, `citep`, `citet`, `autocite`, `textcite`, `parencite`, or starred forms like `citep*`).
 - `latexComfort.papers.contactEmail` (default: `""`) — optional contact email sent to Crossref and arXiv APIs for polite API usage.
 - `latexComfort.figures.directory` (default: `"figures"`) — workspace-relative directory where pasted or dropped figure images are saved.
 - `latexComfort.figures.width` (default: `"0.8\\linewidth"`) — default `\includegraphics` width used when pasting or dropping an image.

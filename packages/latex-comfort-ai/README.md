@@ -7,8 +7,11 @@ Select text, run **LaTeX Comfort AI: Edit Selection…**, choose **Proofread**,
 local word-level diff before applying it. The document is not modified until
 you accept. Edge whitespace from the selection is preserved automatically, and
 **LaTeX protection guardrails** hold hunks touching math, citations,
-labels/refs, environments, or comments unchecked for explicit opt-in during
-Proofread, Polish, and Tighten.
+labels/refs, environments, comments, or custom LaTeX macros (controlled by
+`latexComfort.ai.protectCustomMacros`, default `true`) unchecked for explicit
+opt-in during Proofread, Polish, and Tighten. Surrounding read-only context
+lines sent to the model are configured via `latexComfort.ai.contextLines`
+(default `20`; `0` disables).
 
 Configure a provider with **LaTeX Comfort AI: Configure Provider**:
 
