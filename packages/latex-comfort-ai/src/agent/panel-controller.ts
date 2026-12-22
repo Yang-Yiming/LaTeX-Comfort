@@ -150,7 +150,53 @@ function persistableEntries(entries: AgentUiEntry[]): AgentUiEntry[] {
   );
 }
 
+const AGENT_IDS: readonly AgentId[] = ["opencode", "codex"];
+
+function configuredModel(settings: AgentSettings, agentId: AgentId): string {
+  const value =
+    agentId === "opencode" ? settings.opencodeModel : settings.codexModel;
+  return value?.trim() ?? "";
+}
+
+function sameEnv(
+  previous: Record<string, string> | undefined,
+  next: Record<string, string> | undefined,
+): boolean {
+  const prevEntries = Object.entries(previous ?? {});
+  const nextEntries = Object.entries(next ?? {});
+  if (prevEntries.length !== nextEntries.length) return false;
+  return prevEntries.every(([key, value]) => next?.[key] === value);
+}
+
+function sameAgentExecutable(
+  agentId: AgentId,
+  previous: AgentSettings,
+  next: AgentSettings,
+): boolean {
+  const prevDef = getAgentDefinition(agentId, previous);
+  const nextDef = getAgentDefinition(agentId, next);
+  return prevDef.command === nextDef.command && sameEnv(prevDef.env, nextDef.env);
+}
+
+function findModelOption(
+  options: readonly AgentUiConfigOption[],
+): AgentUiConfigOption | undefined {
+  return options.find(
+    (option) => option.id === "model" || option.category === "model",
+  );
+}
+
+function isBusyPhase(phase: AgentUiSnapshot["phase"]): boolean {
+  return (
+    phase === "running" ||
+    phase === "waiting_permission" ||
+    phase === "authentication_required"
+  );
+}
+
 export class AgentPanelController {
+  private settings: AgentSettings;
+  private modelUpdateSequence = 0;
   private agentId: AgentId;
   private approvalMode: AgentApprovalMode;
   private state: AgentPanelState;
@@ -194,6 +240,7 @@ export class AgentPanelController {
   private phaseBeforeAuthentication: AgentUiSnapshot["phase"] = "running";
 
   constructor(private readonly options: AgentPanelControllerOptions) {
+    this.settings = { ...options.settings };
     this.agentId = options.initialAgentId ?? "opencode";
     this.approvalMode = options.initialApprovalMode ?? "approval-required";
     this.threadId = options.newThreadId?.() ?? randomUUID();
@@ -358,10 +405,136 @@ export class AgentPanelController {
 
   async setApprovalMode(mode: AgentApprovalMode): Promise<void> {
     if (this.approvalMode === mode) return;
+    this.syncApprovalMode(mode);
+    await this.options.onApprovalModeChanged?.(mode);
+  }
+
+  syncApprovalMode(mode: AgentApprovalMode): void {
+    if (this.approvalMode === mode) return;
     this.approvalMode = mode;
     this.state = setApprovalMode(this.state, mode);
     this.emit();
-    await this.options.onApprovalModeChanged?.(mode);
+  }
+
+  async updateSettings(nextSettings: AgentSettings): Promise<void> {
+    const targetAgentId = this.agentId;
+    const previous = this.settings;
+    this.settings = { ...nextSettings };
+
+    let activeModelChanged = false;
+    let activeModelToken = 0;
+    let nextActiveModel = "";
+    for (const agentId of AGENT_IDS) {
+      const previousModel = configuredModel(previous, agentId);
+      const nextModel = configuredModel(this.settings, agentId);
+      if (previousModel === nextModel) continue;
+
+      if (nextModel) {
+        this.selectedModels.set(agentId, nextModel);
+      } else if (this.selectedModels.get(agentId) === previousModel) {
+        this.selectedModels.delete(agentId);
+      }
+      if (agentId === targetAgentId) {
+        activeModelChanged = true;
+        activeModelToken = ++this.modelUpdateSequence;
+        nextActiveModel = nextModel;
+      }
+    }
+
+    const activePathChanged = !sameAgentExecutable(
+      targetAgentId,
+      previous,
+      this.settings,
+    );
+    const canResetRuntime =
+      this.state.phase === "failed" ||
+      (this.state.entries.length === 0 && !isBusyPhase(this.state.phase));
+
+    let shouldEmit = false;
+    let emitted = false;
+
+    if (activePathChanged && canResetRuntime) {
+      const hadRuntime = Boolean(this.runtime || this.starting);
+      if (hadRuntime) {
+        await this.stopRuntime();
+      }
+      if (
+        this.agentId === targetAgentId &&
+        this.state.entries.length === 0 &&
+        !this.replayHistoryOnStart &&
+        !this.runtime &&
+        !this.starting
+      ) {
+        this.threadSessionId = undefined;
+      }
+      if (
+        this.agentId === targetAgentId &&
+        (hadRuntime ||
+          this.state.phase === "failed" ||
+          Boolean(this.state.error)) &&
+        !this.runtime &&
+        !this.starting &&
+        !isBusyPhase(this.state.phase)
+      ) {
+        this.state = setPhase(this.state, "idle");
+        shouldEmit = true;
+      }
+    }
+
+    if (
+      activeModelChanged &&
+      activeModelToken === this.modelUpdateSequence &&
+      this.agentId === targetAgentId
+    ) {
+      if (nextActiveModel) {
+        if (
+          this.runtime &&
+          (this.state.phase === "ready" || this.state.phase === "idle")
+        ) {
+          const modelOption = findModelOption(this.state.configOptions);
+          const hasModel = modelOption?.options.some(
+            (option) => option.value === nextActiveModel,
+          );
+          if (
+            modelOption &&
+            hasModel &&
+            modelOption.currentValue !== nextActiveModel
+          ) {
+            try {
+              await this.selectConfig(modelOption.id, nextActiveModel);
+              emitted = true;
+            } catch {
+              // Keep selectedModels updated for the next session if live switching fails.
+            }
+          }
+        } else if (!this.runtime && !this.starting) {
+          if (this.state.currentModel !== nextActiveModel) {
+            this.state = {
+              ...this.state,
+              revision: this.state.revision + 1,
+              currentModel: nextActiveModel,
+            };
+            shouldEmit = true;
+          }
+        }
+      } else if (
+        !this.runtime &&
+        !this.starting &&
+        !this.selectedModels.has(targetAgentId) &&
+        this.state.currentModel !== undefined
+      ) {
+        const { currentModel: _removed, ...rest } = this.state;
+        this.state = {
+          ...rest,
+          revision: this.state.revision + 1,
+        };
+        shouldEmit = true;
+      }
+    }
+
+    if (shouldEmit && !emitted) {
+      this.emit();
+    }
   }
 
   permissionDiff(
@@ -722,7 +895,7 @@ export class AgentPanelController {
   }
 
   private freshState(agentId: AgentId): AgentPanelState {
-    const definition = getAgentDefinition(agentId, this.options.settings);
+    const definition = getAgentDefinition(agentId, this.settings);
     const state = createAgentPanelState({
       agentId,
       agentLabel: definition.label,
@@ -763,7 +936,7 @@ export class AgentPanelController {
     if (!cwd) {
       throw new Error("Open a folder or file before running an agent.");
     }
-    const definition = getAgentDefinition(this.agentId, this.options.settings);
+    const definition = getAgentDefinition(this.agentId, this.settings);
     const preferredModel = this.selectedModels.get(this.agentId);
     this.starting = this.options
       .createRuntime({

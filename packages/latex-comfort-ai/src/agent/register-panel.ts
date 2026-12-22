@@ -310,6 +310,13 @@ export function registerAgentPanel(
       refreshContext();
     }),
     vscode.window.onDidChangeTextEditorSelection(refreshContext),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event.affectsConfiguration("latexComfort.ai.agent")) return;
+      if (event.affectsConfiguration("latexComfort.ai.agent.approvalMode")) {
+        controller.syncApprovalMode(readApprovalMode());
+      }
+      void controller.updateSettings(readAgentSettings()).catch(() => undefined);
+    }),
     { dispose: () => void controller.dispose() },
     checkpoints,
     turnReview,
