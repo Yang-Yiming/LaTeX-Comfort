@@ -1,5 +1,11 @@
-import { posix } from "node:path";
 import * as vscode from "vscode";
+import { isLatexPath, TEX_EXTENSIONS } from "../../shared/latex-document";
+import {
+  listFolderFiles,
+  readFilesWithOverlay,
+  relativeToFolder,
+  resolveFolderUri,
+} from "../../shared/workspace-files";
 import { parseBibliographyLenient } from "../papers/bibtex";
 import {
   runSubmissionPreflight,
@@ -46,45 +52,61 @@ async function runPreflightCommand(): Promise<void> {
     return;
   }
 
-  const exclude = "**/{node_modules,.git,.vscode}/**";
-  const allUris = folder.uri.scheme === "file"
-    ? await vscode.workspace.findFiles(new vscode.RelativePattern(folder, "**/*"), exclude, 5000)
-    : [];
+  const { uris: allUris, unreadableRoot } = await listFolderFiles(folder, { maxResults: 5000 });
 
-  const projectFiles: string[] = [];
-  const texFiles: Array<{ path: string; content: string }> = [];
-  const bibKeys = new Set<string>();
-  let hasBib = false;
+  const projectFilesSet = new Set<string>();
+  const readableUris: vscode.Uri[] = [];
   let hasBbl = false;
 
-  const openDocs = new Map(
-    vscode.workspace.textDocuments.map((doc) => [doc.uri.toString(), doc.getText()]),
-  );
-
   for (const uri of allUris) {
-    const rel = posix.normalize(posix.relative(folder.uri.path, uri.path).replace(/\\/g, "/"));
-    projectFiles.push(rel);
+    const rel = relativeToFolder(uri, folder);
+    if (!rel) continue;
+    projectFilesSet.add(rel);
     const lower = rel.toLowerCase();
     if (lower.endsWith(".bbl")) {
       hasBbl = true;
-    } else if (lower.endsWith(".tex") || lower.endsWith(".ltx")) {
-      const content = openDocs.get(uri.toString())
-        ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-      texFiles.push({ path: rel, content });
-    } else if (lower.endsWith(".bib")) {
+    } else if (isLatexPath(rel) || lower.endsWith(".bib")) {
+      readableUris.push(uri);
+    }
+  }
+
+  const readableFiles = await readFilesWithOverlay(folder, readableUris, {
+    extensions: [...TEX_EXTENSIONS, ".bib"],
+  });
+
+  const texFiles: Array<{ path: string; content: string }> = [];
+  const bibKeys = new Set<string>();
+  let hasBib = false;
+
+  for (const file of readableFiles) {
+    projectFilesSet.add(file.relativePath);
+    if (isLatexPath(file.relativePath)) {
+      texFiles.push({ path: file.relativePath, content: file.content });
+    } else if (file.relativePath.toLowerCase().endsWith(".bib")) {
       hasBib = true;
-      const content = openDocs.get(uri.toString())
-        ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-      for (const entry of parseBibliographyLenient(content).entries) {
+      for (const entry of parseBibliographyLenient(file.content).entries) {
         bibKeys.add(entry.key);
       }
     }
   }
 
+  if (unreadableRoot && texFiles.length === 0) {
+    const workspaceKind = folder.uri.scheme === "file" ? "workspace" : "virtual workspace";
+    void vscode.window.showWarningMessage(
+      `Could not enumerate files in this ${workspaceKind} (${folder.uri.scheme}://) for Submission Preflight.`,
+    );
+    return;
+  }
+
+  if (texFiles.length === 0) {
+    void vscode.window.showInformationMessage("No .tex or .ltx files found in this workspace folder.");
+    return;
+  }
+
   const issues = runSubmissionPreflight({
     texFiles,
     ...(hasBib ? { bibKeys } : {}),
-    projectFiles,
+    projectFiles: [...projectFilesSet],
     hasBbl,
   });
 
@@ -122,7 +144,8 @@ async function runPreflightCommand(): Promise<void> {
   });
   if (!picked?.issue?.file) return;
 
-  const targetUri = vscode.Uri.joinPath(folder.uri, ...picked.issue.file.split("/"));
+  const targetUri = resolveFolderUri(folder, picked.issue.file);
+  if (!targetUri) return;
   const doc = await vscode.workspace.openTextDocument(targetUri);
   const editor = await vscode.window.showTextDocument(doc, { preview: true });
   const line = Math.max(0, (picked.issue.line ?? 1) - 1);

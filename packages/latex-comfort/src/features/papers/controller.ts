@@ -1,7 +1,20 @@
 import { randomBytes } from "node:crypto";
-import { posix } from "node:path";
 import * as vscode from "vscode";
 import { PAPER_COMMANDS } from "@latex-comfort/shared";
+import {
+  isBibDocument,
+  isLatexDocument,
+  isLatexEditor,
+  LATEX_SELECTOR,
+  TEX_EXTENSIONS,
+} from "../../shared/latex-document";
+import {
+  listFolderFiles,
+  readFolderFiles,
+  readWorkspaceText,
+  relativeToFolder,
+  resolveFolderUri,
+} from "../../shared/workspace-files";
 import { addConfirmationText, candidateQuickPick } from "./add-flow";
 import { uniqueCitationKey } from "./citation-key";
 import {
@@ -35,24 +48,6 @@ import {
 const VIEW_ID = "latexComfort.papers";
 const CONFIG_SECTION = "latexComfort.papers";
 const BIB_STATE_KEY = "latexComfort.papers.bibliographyByFolder";
-const EXCLUDE = "**/{node_modules,.git}/**";
-const EXCLUDED_DIRS = new Set(["node_modules", ".git"]);
-const LATEX_LANGUAGES = new Set(["latex", "tex", "latex-expl3"]);
-const LATEX_DOCUMENT_SELECTOR: vscode.DocumentSelector = [
-  { language: "latex" },
-  { language: "tex" },
-  { language: "latex-expl3" },
-];
-
-function isLatexDocument(document: vscode.TextDocument): boolean {
-  const path = document.uri.path || document.fileName;
-  return LATEX_LANGUAGES.has(document.languageId) || /\.(?:tex|ltx)$/iu.test(path);
-}
-
-function isBibDocument(document: vscode.TextDocument): boolean {
-  const path = document.uri.path || document.fileName;
-  return document.languageId === "bibtex" || /\.bib$/iu.test(path);
-}
 
 export class PapersController implements vscode.WebviewViewProvider, vscode.Disposable {
   private webviewView: vscode.WebviewView | undefined;
@@ -108,7 +103,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         if (event.affectsConfiguration(`${CONFIG_SECTION}.bibliographyPath`)) this.scheduleRefresh();
       }),
       vscode.languages.registerCompletionItemProvider(
-        LATEX_DOCUMENT_SELECTOR,
+        LATEX_SELECTOR,
         {
           provideCompletionItems: (document, position) => this.provideCompletionItems(document, position),
         },
@@ -117,11 +112,11 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         " ",
       ),
       vscode.languages.registerHoverProvider(
-        LATEX_DOCUMENT_SELECTOR,
+        LATEX_SELECTOR,
         { provideHover: (document, position) => this.provideHover(document, position) },
       ),
       vscode.languages.registerDefinitionProvider(
-        LATEX_DOCUMENT_SELECTOR,
+        LATEX_SELECTOR,
         { provideDefinition: (document, position) => this.provideDefinition(document, position) },
       ),
       vscode.commands.registerCommand(PAPER_COMMANDS.refresh, () => this.refresh()),
@@ -234,7 +229,8 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       }
       case "openLocation": {
         if (!this.currentFolder) return;
-        const uri = vscode.Uri.joinPath(this.currentFolder.uri, ...message.file.split("/"));
+        const uri = resolveFolderUri(this.currentFolder, message.file);
+        if (!uri) return;
         await this.openUriAtLine(uri, message.line);
         return;
       }
@@ -448,7 +444,10 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     this.currentFolder = folder;
 
     try {
-      const discoveredUris = await this.findFolderFiles(folder, "**/*.bib", [".bib"], 2000);
+      const { uris: discoveredUris } = await listFolderFiles(folder, {
+        extensions: [".bib"],
+        maxResults: 2000,
+      });
       const discovered = discoveredUris.map((uri) => this.relativeToFolder(uri, folder));
       if (generation !== this.generation) return;
 
@@ -479,7 +478,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       }
 
       const uri = vscode.Uri.joinPath(folder.uri, ...selected.split("/"));
-      const source = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+      const source = await readWorkspaceText(uri);
       const index = buildPaperRecords(selected, source);
       const occurrencesByKey = await this.scanCitationOccurrences(folder);
       if (generation !== this.generation) return;
@@ -506,57 +505,8 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   }
 
   private relativeToFolder(uri: vscode.Uri, folder?: vscode.WorkspaceFolder): string {
-    if (folder && uri.scheme === folder.uri.scheme && uri.authority === folder.uri.authority) {
-      const relative = posix.relative(folder.uri.path, uri.path);
-      if (relative && !relative.startsWith("..")) return relative;
-    }
-    return vscode.workspace.asRelativePath(uri, false).replace(/\\/g, "/");
-  }
-
-  private async findFolderFiles(
-    folder: vscode.WorkspaceFolder,
-    glob: string,
-    extensions: readonly string[],
-    maxResults: number,
-  ): Promise<vscode.Uri[]> {
-    if (folder.uri.scheme === "file") {
-      return vscode.workspace.findFiles(new vscode.RelativePattern(folder, glob), EXCLUDE, maxResults);
-    }
-
-    const results: vscode.Uri[] = [];
-    const queue: Array<{ uri: vscode.Uri; depth: number }> = [{ uri: folder.uri, depth: 0 }];
-    const maxDepth = 20;
-
-    while (queue.length > 0 && results.length < maxResults) {
-      const next = queue.shift()!;
-      let entries: [string, vscode.FileType][];
-      try {
-        entries = await vscode.workspace.fs.readDirectory(next.uri);
-      } catch {
-        continue;
-      }
-
-      for (const [name, type] of entries) {
-        if (results.length >= maxResults) break;
-        const isSymlink = (type & vscode.FileType.SymbolicLink) !== 0;
-        const isDir = (type & vscode.FileType.Directory) !== 0;
-        const isFile = (type & vscode.FileType.File) !== 0;
-        if (isDir && !isSymlink) {
-          if (!EXCLUDED_DIRS.has(name) && next.depth < maxDepth) {
-            queue.push({ uri: vscode.Uri.joinPath(next.uri, name), depth: next.depth + 1 });
-          }
-          continue;
-        }
-        if (isFile || (!isDir && !isSymlink)) {
-          const lower = name.toLowerCase();
-          if (extensions.some((ext) => lower.endsWith(ext))) {
-            results.push(vscode.Uri.joinPath(next.uri, name));
-          }
-        }
-      }
-    }
-
-    return results;
+    return (folder ? relativeToFolder(uri, folder) : undefined)
+      || vscode.workspace.asRelativePath(uri, false).replace(/\\/g, "/");
   }
 
   private savedBibliography(folder: vscode.WorkspaceFolder): string | undefined {
@@ -573,26 +523,16 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
 
   private async scanCitationOccurrences(folder: vscode.WorkspaceFolder): Promise<Map<string, CitationOccurrence[]>> {
     const all = new Map<string, CitationOccurrence[]>();
-    const files = await this.findFolderFiles(folder, "**/*.{tex,ltx}", [".tex", ".ltx"], 5000);
-    for (let start = 0; start < files.length; start += 32) {
-      const batch = files.slice(start, start + 32);
-      const texts = await Promise.all(batch.map(async (uri) => {
-        try {
-          return {
-            file: this.relativeToFolder(uri, folder),
-            text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)),
-          };
-        } catch {
-          return { file: "", text: "" };
-        }
-      }));
-      for (const item of texts) {
-        if (!item.text) continue;
-        for (const [key, list] of citationOccurrences(item.text, item.file)) {
-          const existing = all.get(key) ?? [];
-          existing.push(...list);
-          all.set(key, existing);
-        }
+    const { files } = await readFolderFiles(folder, {
+      extensions: TEX_EXTENSIONS,
+      maxResults: 5000,
+    });
+    for (const file of files) {
+      if (!file.content) continue;
+      for (const [key, list] of citationOccurrences(file.content, file.relativePath)) {
+        const existing = all.get(key) ?? [];
+        existing.push(...list);
+        all.set(key, existing);
       }
     }
     return all;
@@ -600,8 +540,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
 
   private activeLatexEditor(): vscode.TextEditor | undefined {
     const editor = vscode.window.activeTextEditor;
-    if (!editor) return undefined;
-    return isLatexDocument(editor.document) ? editor : undefined;
+    return isLatexEditor(editor) ? editor : undefined;
   }
 
   private setPapers(
@@ -954,7 +893,10 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
     const candidates: Array<{ label: string; description?: string; folder: vscode.WorkspaceFolder; uri: vscode.Uri }> = [];
     for (const folder of folders) {
-      const files = await this.findFolderFiles(folder, "**/*.bib", [".bib"], 2000);
+      const { uris: files } = await listFolderFiles(folder, {
+        extensions: [".bib"],
+        maxResults: 2000,
+      });
       for (const uri of files) {
         candidates.push({
           label: this.relativeToFolder(uri, folder),

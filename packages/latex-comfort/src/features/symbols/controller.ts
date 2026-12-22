@@ -1,9 +1,8 @@
 import * as vscode from "vscode";
+import { isLatexEditor } from "../../shared/latex-document";
 import { searchLatexSymbols, type LatexSymbol } from "./catalog";
 
 export const INSERT_SYMBOL_COMMAND = "latexComfort.insertSymbol";
-
-const LATEX_LANGUAGES = new Set(["latex", "tex", "latex-expl3"]);
 
 const GLYPH_PREVIEW: Readonly<Record<string, string>> = {
   "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\delta": "δ", "\\epsilon": "ε", "\\varepsilon": "ε",
@@ -58,11 +57,6 @@ const ARGUMENT_SNIPPETS: Readonly<Record<string, string>> = {
   "\\widehat": "\\widehat{${1:${TM_SELECTED_TEXT:x}}}",
   "\\widetilde": "\\widetilde{${1:${TM_SELECTED_TEXT:x}}}",
 };
-
-function isLatexEditor(editor: vscode.TextEditor): boolean {
-  return LATEX_LANGUAGES.has(editor.document.languageId)
-    || /\.(?:tex|ltx)$/iu.test(editor.document.fileName);
-}
 
 function symbolItem(symbol: LatexSymbol): vscode.QuickPickItem & { symbol: LatexSymbol } {
   const glyph = GLYPH_PREVIEW[symbol.command];

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { isLatexEditor } from "../../shared/latex-document";
 import { toggleLatexInline, type InlineFormat, type OffsetRange } from "./inline";
 import {
   toggleDisplayMath,
@@ -21,14 +22,6 @@ export const TOGGLE_ENUMERATE_COMMAND = "latexComfort.toggleEnumerate";
 export const TOGGLE_QUOTE_COMMAND = "latexComfort.toggleQuote";
 export const TOGGLE_COMMENT_COMMAND = "latexComfort.toggleComment";
 export const TOGGLE_IFFALSE_COMMAND = "latexComfort.toggleIffalse";
-
-function isLatexEditor(editor: vscode.TextEditor): boolean {
-  const language = editor.document.languageId;
-  return language === "latex"
-    || language === "tex"
-    || language === "latex-expl3"
-    || /\.(?:tex|ltx)$/iu.test(editor.document.fileName);
-}
 
 async function applyEdits(
   editor: vscode.TextEditor,
