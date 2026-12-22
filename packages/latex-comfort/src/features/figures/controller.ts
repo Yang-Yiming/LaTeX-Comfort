@@ -4,6 +4,7 @@ import {
   buildFigureSnippet,
   extensionForMime,
   nextFigureFileName,
+  resolveFiguresDirectory,
   slugifyFigureName,
 } from "./paste";
 
@@ -58,14 +59,19 @@ async function prepareFigureEdit(
 
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   const config = vscode.workspace.getConfiguration(CONFIG_SECTION, document.uri);
-  const dirSetting = (config.get<string>("directory") ?? "figures").trim() || "figures";
+  const cleanDir = resolveFiguresDirectory(config.get<string>("directory"));
+  if (!cleanDir) {
+    void vscode.window.showWarningMessage(
+      'Invalid "latexComfort.figures.directory" setting: use a workspace-relative path without ".." segments.',
+    );
+    return undefined;
+  }
   const width = (config.get<string>("width") ?? "0.8\\linewidth").trim() || "0.8\\linewidth";
 
   const baseUri = folder
     ? folder.uri
     : vscode.Uri.joinPath(document.uri, "..");
-  const cleanDir = posix.normalize(dirSetting.replace(/\\/g, "/")).replace(/^\/+|\/+$/g, "");
-  const targetDirUri = cleanDir && cleanDir !== "."
+  const targetDirUri = cleanDir !== "."
     ? vscode.Uri.joinPath(baseUri, ...cleanDir.split("/"))
     : baseUri;
 
