@@ -3,14 +3,23 @@ import { posix } from "node:path";
 import * as vscode from "vscode";
 import { PAPER_COMMANDS } from "@latex-comfort/shared";
 import { addConfirmationText, candidateQuickPick } from "./add-flow";
+import { parseBibliographyLenient } from "./bibtex";
 import { uniqueCitationKey } from "./citation-key";
 import {
   citationCompletionContext,
   citationKeyAtPosition,
+  citationKeyRenameRanges,
   citationOccurrences,
   type CitationOccurrence,
 } from "./citations";
-import { appendEntryText, citationText, renameBibtexKey } from "./edit";
+import {
+  appendEntryText,
+  citationText,
+  findBibtexKeyRange,
+  normalizeCiteCommand,
+  renameBibtexKey,
+  validateCitationKey,
+} from "./edit";
 import { bibliographyReferences, chooseBibliography } from "./locator";
 import { buildPaperRecords, findDuplicate, findDuplicateMatch, type PaperRecord } from "./model";
 import {
@@ -95,6 +104,31 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
           this.scheduleRefresh();
         }
       }),
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        if (event.contentChanges.length === 0) return;
+        const document = event.document;
+        if (this.bibliographyUri && document.uri.toString() === this.bibliographyUri.toString()) {
+          this.scheduleRefresh();
+          return;
+        }
+        if (
+          this.currentFolder
+          && isLatexDocument(document)
+          && vscode.workspace.getWorkspaceFolder(document.uri)?.uri.toString() === this.currentFolder.uri.toString()
+        ) {
+          this.scheduleRefresh(300);
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        if (
+          (this.bibliographyUri && document.uri.toString() === this.bibliographyUri.toString())
+          || (this.currentFolder
+            && isLatexDocument(document)
+            && vscode.workspace.getWorkspaceFolder(document.uri)?.uri.toString() === this.currentFolder.uri.toString())
+        ) {
+          this.scheduleRefresh();
+        }
+      }),
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         if (!editor || !isLatexDocument(editor.document)) return;
         const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
@@ -105,7 +139,12 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.scheduleRefresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration(`${CONFIG_SECTION}.bibliographyPath`)) this.scheduleRefresh();
+        if (event.affectsConfiguration(`${CONFIG_SECTION}.bibliographyPath`)) {
+          this.scheduleRefresh();
+        }
+        if (event.affectsConfiguration(`${CONFIG_SECTION}.defaultCiteCommand`)) {
+          this.postState();
+        }
       }),
       vscode.languages.registerCompletionItemProvider(
         LATEX_DOCUMENT_SELECTOR,
@@ -124,6 +163,14 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         LATEX_DOCUMENT_SELECTOR,
         { provideDefinition: (document, position) => this.provideDefinition(document, position) },
       ),
+      vscode.languages.registerRenameProvider(
+        LATEX_DOCUMENT_SELECTOR,
+        {
+          prepareRename: (document, position, token) => this.prepareRename(document, position, token),
+          provideRenameEdits: (document, position, newName, token) =>
+            this.provideRenameEdits(document, position, newName, token),
+        },
+      ),
       vscode.commands.registerCommand(PAPER_COMMANDS.refresh, () => this.refresh()),
       vscode.commands.registerCommand(PAPER_COMMANDS.add, () => this.triggerAdd()),
       vscode.commands.registerCommand(PAPER_COMMANDS.search, () => this.search()),
@@ -131,6 +178,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord) => this.insertCitation(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord) => this.openEntry(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.copyKey, (paper?: PaperRecord) => this.copyKey(paper)),
+      vscode.commands.registerCommand(PAPER_COMMANDS.renameKey, (paper?: PaperRecord) => this.renameKey(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.openLink, (paper?: PaperRecord) => this.openLink(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.selectBibliography, () => this.selectBibliography()),
     ];
@@ -176,6 +224,14 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
   }
 
+  private defaultCiteCommand(scope?: vscode.Uri): string {
+    const target = scope ?? this.currentFolder?.uri;
+    const raw = target
+      ? vscode.workspace.getConfiguration(CONFIG_SECTION, target).get<string>("defaultCiteCommand")
+      : vscode.workspace.getConfiguration(CONFIG_SECTION).get<string>("defaultCiteCommand");
+    return normalizeCiteCommand(raw);
+  }
+
   private postToWebview(message: PapersHostMessage): void {
     void this.webviewView?.webview.postMessage(message);
   }
@@ -200,6 +256,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         ...(this.statusMessage ? { message: this.statusMessage } : {}),
         filter: this.filter,
         sort: this.sort,
+        defaultCiteCommand: this.defaultCiteCommand(),
       },
     });
   }
@@ -241,6 +298,11 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       case "copyKey": {
         const paper = this.paperByKey(message.key);
         if (paper) await this.copyKey(paper);
+        return;
+      }
+      case "renameKey": {
+        const paper = this.paperByKey(message.key);
+        if (paper) await this.renameKey(paper);
         return;
       }
       case "openLink": {
@@ -424,15 +486,19 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
   }
 
-  private scheduleRefresh(): void {
+  private scheduleRefresh(delayMs = 150): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = undefined;
       void this.refresh();
-    }, 150);
+    }, delayMs);
   }
 
   private async refresh(folderOverride?: vscode.WorkspaceFolder): Promise<void> {
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
     const generation = ++this.generation;
     const active = this.activeLatexEditor();
     const activeFolder = active ? vscode.workspace.getWorkspaceFolder(active.document.uri) : undefined;
@@ -479,7 +545,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       }
 
       const uri = vscode.Uri.joinPath(folder.uri, ...selected.split("/"));
-      const source = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+      const source = await this.readText(uri);
       const index = buildPaperRecords(selected, source);
       const occurrencesByKey = await this.scanCitationOccurrences(folder);
       if (generation !== this.generation) return;
@@ -571,16 +637,57 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     await this.workspaceState.update(BIB_STATE_KEY, map);
   }
 
+  private openDocumentsByUri(): Map<string, vscode.TextDocument> {
+    const map = new Map<string, vscode.TextDocument>();
+    for (const document of vscode.workspace.textDocuments) {
+      if (!document.isClosed) {
+        map.set(document.uri.toString(), document);
+      }
+    }
+    return map;
+  }
+
+  private async readText(
+    uri: vscode.Uri,
+    openDocs?: ReadonlyMap<string, vscode.TextDocument>,
+  ): Promise<string> {
+    const open = openDocs
+      ? openDocs.get(uri.toString())
+      : vscode.workspace.textDocuments.find(
+          (document) => !document.isClosed && document.uri.toString() === uri.toString(),
+        );
+    if (open) return open.getText();
+    return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  }
+
+  private async collectFolderLatexUris(folder: vscode.WorkspaceFolder): Promise<vscode.Uri[]> {
+    const discovered = await this.findFolderFiles(folder, "**/*.{tex,ltx}", [".tex", ".ltx"], 5000);
+    const byUri = new Map<string, vscode.Uri>();
+    for (const uri of discovered) {
+      byUri.set(uri.toString(), uri);
+    }
+    const folderKey = folder.uri.toString();
+    for (const document of vscode.workspace.textDocuments) {
+      if (document.isClosed || !isLatexDocument(document)) continue;
+      if (vscode.workspace.getWorkspaceFolder(document.uri)?.uri.toString() !== folderKey) continue;
+      const relative = this.relativeToFolder(document.uri, folder);
+      if (relative.split("/").some((segment) => EXCLUDED_DIRS.has(segment))) continue;
+      byUri.set(document.uri.toString(), document.uri);
+    }
+    return [...byUri.values()];
+  }
+
   private async scanCitationOccurrences(folder: vscode.WorkspaceFolder): Promise<Map<string, CitationOccurrence[]>> {
     const all = new Map<string, CitationOccurrence[]>();
-    const files = await this.findFolderFiles(folder, "**/*.{tex,ltx}", [".tex", ".ltx"], 5000);
+    const openDocs = this.openDocumentsByUri();
+    const files = await this.collectFolderLatexUris(folder);
     for (let start = 0; start < files.length; start += 32) {
       const batch = files.slice(start, start + 32);
       const texts = await Promise.all(batch.map(async (uri) => {
         try {
           return {
             file: this.relativeToFolder(uri, folder),
-            text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)),
+            text: await this.readText(uri, openDocs),
           };
         } catch {
           return { file: "", text: "" };
@@ -724,6 +831,125 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     );
   }
 
+  private async prepareRename(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken,
+  ): Promise<{ range: vscode.Range; placeholder: string } | undefined> {
+    const citation = citationKeyAtPosition(document.getText(), document.offsetAt(position));
+    if (!citation || token.isCancellationRequested) return undefined;
+    if (!await this.ensureLibraryFor(document) || token.isCancellationRequested) return undefined;
+    const paper = this.paperByKey(citation.key);
+    if (!paper) return undefined;
+    return {
+      range: new vscode.Range(document.positionAt(citation.start), document.positionAt(citation.end)),
+      placeholder: paper.key,
+    };
+  }
+
+  private async provideRenameEdits(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    newName: string,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.WorkspaceEdit | undefined> {
+    const citation = citationKeyAtPosition(document.getText(), document.offsetAt(position));
+    if (!citation || token.isCancellationRequested) return undefined;
+    if (!await this.ensureLibraryFor(document) || !this.bibliographyUri || !this.currentFolder) {
+      return undefined;
+    }
+    if (token.isCancellationRequested) return undefined;
+
+    const paper = this.paperByKey(citation.key);
+    if (!paper) return undefined;
+
+    const bibDoc = await vscode.workspace.openTextDocument(this.bibliographyUri);
+    if (token.isCancellationRequested) return undefined;
+    const existingKeys = parseBibliographyLenient(bibDoc.getText()).entries.map((entry) => entry.key);
+    const newKey = newName.trim();
+    const validationError = validateCitationKey(newKey, paper.key, existingKeys);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const built = await this.buildRenameWorkspaceEdit(
+      paper,
+      newKey,
+      this.currentFolder,
+      this.bibliographyUri,
+      token,
+    );
+    if (token.isCancellationRequested) return undefined;
+    if (!built) {
+      throw new Error(
+        `Could not locate citation key '${paper.key}' in ${this.relativeToFolder(this.bibliographyUri, this.currentFolder)}.`,
+      );
+    }
+    return built.edit;
+  }
+
+  private async buildRenameWorkspaceEdit(
+    paper: PaperRecord,
+    newKey: string,
+    folder: vscode.WorkspaceFolder,
+    bibUri: vscode.Uri,
+    token?: vscode.CancellationToken,
+  ): Promise<{ edit: vscode.WorkspaceEdit; texFileCount: number; occurrenceCount: number } | undefined> {
+    const bibDoc = await vscode.workspace.openTextDocument(bibUri);
+    if (token?.isCancellationRequested) return undefined;
+
+    const bibRange = findBibtexKeyRange(bibDoc.getText(), paper.key, paper.line);
+    if (!bibRange) return undefined;
+
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(
+      bibDoc.uri,
+      new vscode.Range(bibDoc.positionAt(bibRange.from), bibDoc.positionAt(bibRange.to)),
+      newKey,
+    );
+
+    const openDocs = this.openDocumentsByUri();
+    const uris = await this.collectFolderLatexUris(folder);
+    if (token?.isCancellationRequested) return undefined;
+
+    const bibUriKey = bibDoc.uri.toString();
+    let texFileCount = 0;
+    let occurrenceCount = 0;
+
+    for (let start = 0; start < uris.length; start += 32) {
+      if (token?.isCancellationRequested) return undefined;
+      const batch = uris.slice(start, start + 32);
+      const matchingUris = await Promise.all(batch.map(async (uri) => {
+        if (uri.toString() === bibUriKey) return undefined;
+        try {
+          const text = await this.readText(uri, openDocs);
+          return citationKeyRenameRanges(text, paper.key).length > 0 ? uri : undefined;
+        } catch {
+          return undefined;
+        }
+      }));
+
+      for (const uri of matchingUris) {
+        if (!uri) continue;
+        if (token?.isCancellationRequested) return undefined;
+        const texDoc = await vscode.workspace.openTextDocument(uri);
+        const ranges = citationKeyRenameRanges(texDoc.getText(), paper.key);
+        if (!ranges.length) continue;
+        texFileCount += 1;
+        occurrenceCount += ranges.length;
+        for (const range of ranges) {
+          edit.replace(
+            texDoc.uri,
+            new vscode.Range(texDoc.positionAt(range.start), texDoc.positionAt(range.end)),
+            newKey,
+          );
+        }
+      }
+    }
+
+    return { edit, texFileCount, occurrenceCount };
+  }
+
   private async chooseFilter(): Promise<void> {
     const picked = await vscode.window.showQuickPick([
       { label: "All papers", value: "all" as const },
@@ -763,8 +989,8 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   private async insertCitation(selected?: PaperRecord): Promise<void> {
     const paper = selected ?? await this.pickPaper();
     if (!paper) return;
-    const command = citationText(paper.key);
     const editor = this.activeLatexEditor();
+    const command = citationText(paper.key, this.defaultCiteCommand(editor?.document.uri));
     if (!editor) {
       await vscode.env.clipboard.writeText(command);
       void vscode.window.showInformationMessage(`${command} copied. Open a LaTeX editor to insert it.`);
@@ -793,6 +1019,86 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     if (!paper) return;
     await vscode.env.clipboard.writeText(paper.key);
     void vscode.window.showInformationMessage(`Copied citation key ${paper.key}.`);
+  }
+
+  private async renameKey(selected?: PaperRecord): Promise<void> {
+    let paper = selected;
+    if (!paper) {
+      const editor = this.activeLatexEditor();
+      if (editor) {
+        await this.ensureLibraryFor(editor.document);
+        const citation = citationKeyAtPosition(
+          editor.document.getText(),
+          editor.document.offsetAt(editor.selection.active),
+        );
+        if (citation) {
+          paper = this.paperByKey(citation.key);
+        }
+      }
+      if (!paper) {
+        if (!this.bibliographyUri) {
+          await this.refresh(this.currentFolder);
+        }
+        paper = await this.pickPaper();
+      }
+    }
+    if (!paper) return;
+
+    if (!this.bibliographyUri || !this.currentFolder) {
+      await this.refresh(this.currentFolder);
+    }
+    const bibUri = this.bibliographyUri;
+    const folder = this.currentFolder;
+    if (!bibUri || !folder) {
+      void vscode.window.showErrorMessage("Select a project bibliography before renaming a citation key.");
+      return;
+    }
+
+    const bibLabel = this.relativeToFolder(bibUri, folder);
+    const bibDoc = await vscode.workspace.openTextDocument(bibUri);
+    const initialBibText = bibDoc.getText();
+    if (!findBibtexKeyRange(initialBibText, paper.key, paper.line)) {
+      void vscode.window.showErrorMessage(`Could not locate citation key '${paper.key}' in ${bibLabel}.`);
+      return;
+    }
+    const existingKeys = parseBibliographyLenient(initialBibText).entries.map((entry) => entry.key);
+
+    const input = await vscode.window.showInputBox({
+      title: "Rename Citation Key",
+      prompt: `Rename '${paper.key}' in ${bibLabel} and across workspace LaTeX files`,
+      value: paper.key,
+      valueSelection: [0, paper.key.length],
+      ignoreFocusOut: true,
+      validateInput: (value) => validateCitationKey(value, paper.key, existingKeys),
+    });
+    if (input === undefined) return;
+
+    const newKey = input.trim();
+    const latestKeys = parseBibliographyLenient(bibDoc.getText()).entries.map((entry) => entry.key);
+    const validationError = validateCitationKey(newKey, paper.key, latestKeys);
+    if (validationError) {
+      void vscode.window.showErrorMessage(validationError);
+      return;
+    }
+
+    const built = await this.buildRenameWorkspaceEdit(paper, newKey, folder, bibUri);
+    if (!built) {
+      void vscode.window.showErrorMessage(`Could not locate citation key '${paper.key}' in ${bibLabel}.`);
+      return;
+    }
+
+    if (!await vscode.workspace.applyEdit(built.edit)) {
+      void vscode.window.showErrorMessage(`Could not rename citation key '${paper.key}'.`);
+      return;
+    }
+
+    await this.refresh(folder);
+    const summary = built.occurrenceCount === 0
+      ? "bibliography only"
+      : `${built.occurrenceCount} reference${built.occurrenceCount === 1 ? "" : "s"} in ${built.texFileCount} file${built.texFileCount === 1 ? "" : "s"}`;
+    void vscode.window.showInformationMessage(
+      `Renamed citation key '${paper.key}' to '${newKey}' (${summary}).`,
+    );
   }
 
   private async openLink(selected?: PaperRecord): Promise<void> {
@@ -928,16 +1234,22 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         "Insert Citation",
       );
       if (next === "Insert Citation") {
+        const cite = citationText(
+          resolved.key,
+          this.defaultCiteCommand(
+            latexEditor && !latexEditor.document.isClosed ? latexEditor.document.uri : undefined,
+          ),
+        );
         if (latexEditor && !latexEditor.document.isClosed && latexSelection) {
           const editor = await vscode.window.showTextDocument(latexEditor.document, { preview: false });
           editor.selection = latexSelection;
           await editor.edit((builder) => {
-            if (latexSelection.isEmpty) builder.insert(latexSelection.active, citationText(resolved.key));
-            else builder.replace(latexSelection, citationText(resolved.key));
+            if (latexSelection.isEmpty) builder.insert(latexSelection.active, cite);
+            else builder.replace(latexSelection, cite);
           });
         } else {
-          await vscode.env.clipboard.writeText(citationText(resolved.key));
-          void vscode.window.showInformationMessage(`${citationText(resolved.key)} copied.`);
+          await vscode.env.clipboard.writeText(cite);
+          void vscode.window.showInformationMessage(`${cite} copied.`);
         }
       }
     } catch (error) {

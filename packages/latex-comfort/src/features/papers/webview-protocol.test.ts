@@ -8,6 +8,10 @@ describe("parsePapersWebviewMessage", () => {
       type: "insertCitation",
       key: "smith2024",
     });
+    expect(parsePapersWebviewMessage({ type: "renameKey", key: " smith2024 " })).toEqual({
+      type: "renameKey",
+      key: "smith2024",
+    });
     expect(parsePapersWebviewMessage({ type: "openEntry", line: 14 })).toEqual({
       type: "openEntry",
       line: 14,
@@ -44,6 +48,7 @@ describe("parsePapersWebviewMessage", () => {
     expect(parsePapersWebviewMessage(null)).toBeNull();
     expect(parsePapersWebviewMessage({ type: "unknown" })).toBeNull();
     expect(parsePapersWebviewMessage({ type: "insertCitation", key: "  " })).toBeNull();
+    expect(parsePapersWebviewMessage({ type: "renameKey", key: "  " })).toBeNull();
     expect(parsePapersWebviewMessage({ type: "openEntry" })).toBeNull();
     expect(parsePapersWebviewMessage({ type: "openLocation", file: "a.tex", line: 0 })).toBeNull();
     expect(parsePapersWebviewMessage({ type: "setFilter", filter: "all-bad" })).toBeNull();

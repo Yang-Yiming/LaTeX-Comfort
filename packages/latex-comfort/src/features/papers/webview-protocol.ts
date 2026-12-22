@@ -14,6 +14,7 @@ export type PapersWebviewState = {
   message?: string;
   filter: PaperFilter;
   sort: PaperSort;
+  defaultCiteCommand: string;
 };
 
 export type PapersAddPreview = {
@@ -46,6 +47,7 @@ export type PapersWebviewMessage =
   | { type: "openEntry"; key?: string; line?: number }
   | { type: "openLocation"; file: string; line: number }
   | { type: "copyKey"; key: string }
+  | { type: "renameKey"; key: string }
   | { type: "openLink"; key: string }
   | { type: "refresh" }
   | { type: "selectBibliography" }
@@ -98,6 +100,8 @@ export function parsePapersWebviewMessage(value: unknown): PapersWebviewMessage 
         : null;
     case "copyKey":
       return nonEmpty(value.key) ? { type: "copyKey", key: value.key.trim() } : null;
+    case "renameKey":
+      return nonEmpty(value.key) ? { type: "renameKey", key: value.key.trim() } : null;
     case "openLink":
       return nonEmpty(value.key) ? { type: "openLink", key: value.key.trim() } : null;
     case "refresh":
