@@ -23,6 +23,7 @@ export function providerSecretKey(
 }
 
 export const PAPER_COMMANDS = {
+  quickOpen: "latexComfort.papers.quickOpen",
   refresh: "latexComfort.papers.refresh",
   search: "latexComfort.papers.search",
   filter: "latexComfort.papers.filter",

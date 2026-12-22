@@ -111,6 +111,12 @@
         "category": "LaTeX Comfort"
       },
       {
+        "command": "latexComfort.papers.quickOpen",
+        "title": "Open Papers Launcher",
+        "category": "LaTeX Comfort",
+        "icon": "$(search)"
+      },
+      {
         "command": "latexComfort.papers.add",
         "title": "Add Paper\u2026",
         "category": "LaTeX Comfort",
@@ -344,6 +350,9 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "latexComfort.papers.quickOpen"
+        },
         {
           "command": "latexComfort.papers.add"
         },

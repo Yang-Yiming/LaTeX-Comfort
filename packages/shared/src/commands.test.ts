@@ -22,6 +22,7 @@ describe("shared contracts", () => {
   });
 
   it("keeps paper command ids stable and namespaced", () => {
+    expect(PAPER_COMMANDS.quickOpen).toBe("latexComfort.papers.quickOpen");
     expect(PAPER_COMMANDS.refresh).toBe("latexComfort.papers.refresh");
     expect(PAPER_COMMANDS.search).toBe("latexComfort.papers.search");
     expect(PAPER_COMMANDS.filter).toBe("latexComfort.papers.filter");
