@@ -98,7 +98,12 @@ describe("runAgentCommand", () => {
     const deps = dependencies({
       runAgent: vi.fn(async (request: { onEvent(event: unknown): void }) => {
         request.onEvent({ type: "text", text: "Hello" });
-        request.onEvent({ type: "tool", title: "Read main.tex", status: "completed" });
+        request.onEvent({
+          type: "tool",
+          toolCallId: "tool-1",
+          title: "Read main.tex",
+          status: "completed",
+        });
       }),
     });
 
@@ -108,5 +113,45 @@ describe("runAgentCommand", () => {
     expect(deps.output.appendLine).toHaveBeenCalledWith(
       "[tool] Read main.tex (completed)",
     );
+  });
+
+  it("falls back to name, toolCallId, or generic label when tool title is omitted", async () => {
+    const deps = dependencies({
+      runAgent: vi.fn(async (request: { onEvent(event: unknown): void }) => {
+        request.onEvent({
+          type: "tool",
+          toolCallId: "tool-1",
+          name: "read",
+          status: "in_progress",
+        });
+        request.onEvent({
+          type: "tool",
+          toolCallId: "tool-1",
+          status: "completed",
+        });
+        request.onEvent({
+          type: "tool",
+          toolCallId: "",
+          status: "completed",
+        });
+        request.onEvent({
+          type: "tool",
+          toolCallId: "tool-2",
+        });
+      }),
+    });
+
+    await runAgentCommand(deps);
+
+    expect(deps.output.appendLine).toHaveBeenCalledWith(
+      "[tool] read (in_progress)",
+    );
+    expect(deps.output.appendLine).toHaveBeenCalledWith(
+      "[tool] tool-1 (completed)",
+    );
+    expect(deps.output.appendLine).toHaveBeenCalledWith(
+      "[tool] tool (completed)",
+    );
+    expect(deps.output.appendLine).toHaveBeenCalledWith("[tool] tool-2");
   });
 });

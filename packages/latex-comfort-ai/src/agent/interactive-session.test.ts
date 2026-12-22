@@ -355,4 +355,93 @@ describe("InteractiveAcpSession", () => {
 
     expect(chunks).toEqual(["one ", "two ", "three"]);
   });
+
+  it("flattens grouped model config options on session start and applies preferredModel", async () => {
+    let selectedModel: string | undefined;
+    const fakeAgent = acp
+      .agent({ name: "grouped-model-agent" })
+      .onRequest(acp.methods.agent.initialize, () => ({
+        protocolVersion: acp.PROTOCOL_VERSION,
+      }))
+      .onRequest(acp.methods.agent.session.new, () => ({
+        sessionId: "session-grouped",
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: "anthropic/claude-sonnet",
+            options: [
+              {
+                group: "anthropic",
+                name: "Anthropic",
+                options: [
+                  { value: "anthropic/claude-sonnet", name: "Claude Sonnet" },
+                ],
+              },
+              {
+                group: "openai",
+                name: "OpenAI",
+                options: [{ value: "openai/gpt-5", name: "GPT-5" }],
+              },
+            ],
+          },
+        ],
+      }))
+      .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
+        selectedModel = String(params.value);
+        return {
+          configOptions: [
+            {
+              id: "model",
+              name: "Model",
+              category: "model",
+              type: "select",
+              currentValue: selectedModel,
+              options: [
+                {
+                  group: "anthropic",
+                  name: "Anthropic",
+                  options: [
+                    { value: "anthropic/claude-sonnet", name: "Claude Sonnet" },
+                  ],
+                },
+                {
+                  group: "openai",
+                  name: "OpenAI",
+                  options: [{ value: "openai/gpt-5", name: "GPT-5" }],
+                },
+              ],
+            },
+          ],
+        };
+      });
+
+    const session = new InteractiveAcpSession({
+      target: fakeAgent,
+      agentId: "opencode",
+      cwd: "/workspace",
+      preferredModel: "openai/gpt-5",
+      onEvent: () => undefined,
+      requestPermission: async () => undefined,
+    });
+
+    const started = await session.start();
+    await session.dispose();
+
+    expect(selectedModel).toBe("openai/gpt-5");
+    expect(started.configOptions).toEqual([
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: "openai/gpt-5",
+        options: [
+          { value: "anthropic/claude-sonnet", label: "Claude Sonnet" },
+          { value: "openai/gpt-5", label: "GPT-5" },
+        ],
+      },
+    ]);
+  });
 });

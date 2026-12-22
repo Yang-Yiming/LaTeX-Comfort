@@ -3,6 +3,7 @@ import type {
   AgentUiAttachment,
   AgentUiPromptCapabilities,
 } from "@latex-comfort/shared";
+import { abortError } from "./abort";
 import { mapAvailableCommands, mapConfigOptions, mapSessionUpdate } from "./acp-events";
 import {
   agentProposedDiffs,
@@ -56,12 +57,6 @@ export interface InteractiveSessionStart {
     delete: boolean;
     close: boolean;
   };
-}
-
-function cancellableAbort(): Error {
-  const error = new Error("The agent run was cancelled.");
-  error.name = "AbortError";
-  return error;
 }
 
 function isAuthenticationRequired(error: unknown): boolean {
@@ -314,7 +309,7 @@ export class InteractiveAcpSession {
         await this.authenticate();
         await this.runPrompt(prompt, attachments);
       }
-      if (this.cancelRequested) throw cancellableAbort();
+      if (this.cancelRequested) throw abortError();
     } finally {
       this.promptRunning = false;
     }
@@ -622,7 +617,7 @@ export class InteractiveAcpSession {
       agentId: this.options.agentId,
       methods: this.authMethods,
     });
-    if (decision.type === "cancelled") throw cancellableAbort();
+    if (decision.type === "cancelled") throw abortError();
     if (decision.type === "agent") {
       await connection.agent.request(acp.methods.agent.authenticate, {
         methodId: decision.methodId,

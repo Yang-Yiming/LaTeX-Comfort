@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapSessionUpdate } from "./acp-events";
+import { mapConfigOptions, mapSessionUpdate } from "./acp-events";
 
 describe("mapSessionUpdate", () => {
   it("maps streamed agent text with its message id", () => {
@@ -86,6 +86,55 @@ describe("mapSessionUpdate", () => {
     ]);
   });
 
+  it("flattens grouped model config options from config_option_update", () => {
+    expect(
+      mapSessionUpdate({
+        sessionUpdate: "config_option_update",
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: "anthropic/claude-sonnet",
+            options: [
+              {
+                group: "anthropic",
+                name: "Anthropic",
+                options: [
+                  { value: "anthropic/claude-sonnet", name: "Claude Sonnet" },
+                  { value: "anthropic/claude-opus", name: "  " },
+                ],
+              },
+              {
+                group: "openai",
+                name: "OpenAI",
+                options: [{ value: "openai/gpt-5", name: "GPT-5" }],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        type: "config",
+        options: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            currentValue: "anthropic/claude-sonnet",
+            options: [
+              { value: "anthropic/claude-sonnet", label: "Claude Sonnet" },
+              { value: "anthropic/claude-opus", label: "anthropic/claude-opus" },
+              { value: "openai/gpt-5", label: "GPT-5" },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
   it("maps available slash commands", () => {
     expect(
       mapSessionUpdate({
@@ -149,5 +198,56 @@ describe("mapSessionUpdate", () => {
       }),
     ).toEqual([]);
     expect(mapSessionUpdate(null)).toEqual([]);
+  });
+});
+
+describe("mapConfigOptions", () => {
+  it("handles flat, grouped, empty, and malformed select option payloads", () => {
+    expect(
+      mapConfigOptions([
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "nested/a",
+          options: [
+            { value: "flat/one", name: "Flat One" },
+            {
+              group: "nested",
+              name: "Nested",
+              options: [
+                { value: "nested/a", name: "Nested A" },
+                {
+                  group: "deeper",
+                  name: "Deeper",
+                  options: [{ value: "nested/b", name: "Nested B" }],
+                },
+              ],
+            },
+            { group: "empty", name: "Empty", options: [] },
+            null,
+            { unexpected: true },
+          ],
+        },
+        {
+          id: "toggle",
+          name: "Ignored non-select",
+          type: "boolean",
+        },
+      ]),
+    ).toEqual([
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: "nested/a",
+        options: [
+          { value: "flat/one", label: "Flat One" },
+          { value: "nested/a", label: "Nested A" },
+          { value: "nested/b", label: "Nested B" },
+        ],
+      },
+    ]);
   });
 });

@@ -3,7 +3,6 @@ import * as vscode from "vscode";
 import {
   COMMANDS,
   type AgentUiAgentId,
-  type AgentUiAuthMethod,
   type AgentUiContext,
   type AgentUiTurnSummary,
   type AgentWebviewToHostMessage,
@@ -17,23 +16,18 @@ import { findWorkspaceFiles } from "./file-mentions";
 import { AgentPanelController } from "./panel-controller";
 import { AgentPanelSurface } from "./panel-surface";
 import { AgentThreadStore } from "./thread-store";
-import type { AgentId, AgentApprovalMode, AgentSettings } from "./types";
+import type { AgentId, AgentApprovalMode } from "./types";
+import {
+  activeFileDirectory,
+  authenticateInTerminal,
+  readAgentSettings,
+  workspaceDirectory,
+} from "./vscode-helpers";
 
 const LAST_AGENT_KEY = "latexComfort.agent.lastAgent";
 const VISIBLE_MODELS_KEY = "latexComfort.agent.visibleModels";
 
 type StoredVisibleModels = Record<string, string[]>;
-
-function readSettings(): AgentSettings {
-  const config = vscode.workspace.getConfiguration("latexComfort.ai.agent");
-  return {
-    opencodePath: config.get("opencodePath", "opencode"),
-    codexAcpPath: config.get("codexAcpPath", "codex-acp"),
-    codexPath: config.get("codexPath", "codex"),
-    opencodeModel: config.get("opencodeModel", ""),
-    codexModel: config.get("codexModel", ""),
-  };
-}
 
 function readApprovalMode(): AgentApprovalMode {
   const value = vscode.workspace
@@ -50,15 +44,6 @@ function readReviewAutoOpen(): boolean {
     .get<boolean>("review.autoOpenDiff", false);
 }
 
-function workspaceDirectory(): string | undefined {
-  return vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri.fsPath;
-}
-
-function activeFileDirectory(): string | undefined {
-  const uri = vscode.window.activeTextEditor?.document.uri;
-  return uri?.scheme === "file" ? path.dirname(uri.fsPath) : undefined;
-}
-
 function editorContext(): AgentUiContext | undefined {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.uri.scheme !== "file") return undefined;
@@ -73,40 +58,6 @@ function editorContext(): AgentUiContext | undefined {
     character: editor.selection.start.character,
     selectedText: editor.document.getText(editor.selection).slice(0, 12_000),
   };
-}
-
-async function authenticateTerminal(
-  agentId: AgentId,
-  method: AgentUiAuthMethod,
-): Promise<void> {
-  const settings = readSettings();
-  const definition =
-    agentId === "opencode"
-      ? {
-          command: settings.opencodePath.trim() || "opencode",
-          args: ["acp"],
-          env: undefined,
-        }
-      : {
-          command: settings.codexAcpPath.trim() || "codex-acp",
-          args: [] as string[],
-          env: { CODEX_PATH: settings.codexPath.trim() || "codex" },
-        };
-  const terminal = vscode.window.createTerminal({
-    name: `${agentId === "opencode" ? "OpenCode" : "Codex"} Login`,
-    shellPath: definition.command,
-    shellArgs: [...definition.args, ...(method.args ?? [])],
-    env: { ...process.env, ...definition.env, ...method.env },
-  });
-  const closed = new Promise<void>((resolve) => {
-    const subscription = vscode.window.onDidCloseTerminal((candidate) => {
-      if (candidate !== terminal) return;
-      subscription.dispose();
-      resolve();
-    });
-  });
-  terminal.show();
-  await closed;
 }
 
 function containedPath(candidate: string): string | undefined {
@@ -174,7 +125,7 @@ function readVisibleModels(
 export function registerAgentPanel(
   context: vscode.ExtensionContext,
 ): vscode.Disposable[] {
-  const settings = readSettings();
+  const settings = readAgentSettings();
   let visibleModels = readVisibleModels(context);
   const threadStore = new AgentThreadStore(context.globalStorageUri.fsPath);
   const checkpoints = new AgentCheckpointService(context.globalStorageUri.fsPath);
@@ -298,7 +249,8 @@ export function registerAgentPanel(
     activeFileDirectory,
     createRuntime: createInteractiveRuntime,
     onSnapshot: (snapshot) => panel.render(snapshot),
-    authenticateTerminal,
+    authenticateTerminal: (agentId, method) =>
+      authenticateInTerminal(agentId, method),
     initialAgentId: initialAgent(context),
     initialApprovalMode: readApprovalMode(),
     onApprovalModeChanged: async (mode) => {

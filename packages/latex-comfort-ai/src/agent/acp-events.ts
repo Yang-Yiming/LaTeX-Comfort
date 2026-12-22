@@ -36,16 +36,22 @@ function locations(value: unknown): AgentToolLocation[] | undefined {
 function modelOptions(value: unknown): AgentModelOption[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry): AgentModelOption[] => {
-    if (!isRecord(entry) || typeof entry.value !== "string") return [];
-    return [
-      {
-        value: entry.value,
-        label:
-          typeof entry.name === "string" && entry.name.trim()
-            ? entry.name
-            : entry.value,
-      },
-    ];
+    if (!isRecord(entry)) return [];
+    if (typeof entry.value === "string") {
+      return [
+        {
+          value: entry.value,
+          label:
+            typeof entry.name === "string" && entry.name.trim()
+              ? entry.name
+              : entry.value,
+        },
+      ];
+    }
+    if (Array.isArray(entry.options)) {
+      return modelOptions(entry.options);
+    }
+    return [];
   });
 }
 

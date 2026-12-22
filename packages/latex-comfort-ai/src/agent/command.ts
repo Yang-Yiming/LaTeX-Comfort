@@ -1,3 +1,4 @@
+import { isAbortError } from "./abort";
 import { getAgentDefinition } from "./definitions";
 import type {
   AgentAuthDecision,
@@ -35,10 +36,6 @@ export interface AgentCommandDependencies {
   output: AgentOutput;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
 function writeEvent(output: AgentOutput, event: AgentEvent): void {
   switch (event.type) {
     case "user":
@@ -50,11 +47,17 @@ function writeEvent(output: AgentOutput, event: AgentEvent): void {
     case "thinking":
       output.appendLine(`[thinking] ${event.text}`);
       return;
-    case "tool":
+    case "tool": {
+      const label =
+        event.title?.trim() ||
+        event.name?.trim() ||
+        event.toolCallId?.trim() ||
+        "tool";
       output.appendLine(
-        `[tool] ${event.title}${event.status ? ` (${event.status})` : ""}`,
+        `[tool] ${label}${event.status ? ` (${event.status})` : ""}`,
       );
       return;
+    }
     case "notice":
       output.appendLine(`[notice] ${event.message}`);
       return;
