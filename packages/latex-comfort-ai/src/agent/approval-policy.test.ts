@@ -1,3 +1,12 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { decidePermission } from "./approval-policy";
 import type { AgentPermissionRequest } from "./types";
@@ -84,5 +93,33 @@ describe("decidePermission", () => {
       options: [{ id: "reject", label: "Reject", kind: "reject_once" }],
     };
     expect(decidePermission(bare, "full-access", "/work")).toEqual({ type: "ask" });
+  });
+
+  it("asks before editing or reading through a symlink that escapes the workspace", () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), "latex-comfort-policy-"));
+    try {
+      const workspace = path.join(base, "workspace");
+      const outside = path.join(base, "outside");
+      mkdirSync(workspace, { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      const secret = path.join(outside, "secret.tex");
+      writeFileSync(secret, "secret\n");
+      const link = path.join(workspace, "escape.tex");
+      symlinkSync(secret, link);
+      const dangling = path.join(workspace, "dangling.tex");
+      symlinkSync(path.join(outside, "future.tex"), dangling);
+
+      expect(decidePermission(request("edit", link), "auto", workspace)).toEqual({
+        type: "ask",
+      });
+      expect(
+        decidePermission(request("read", link), "approval-required", workspace),
+      ).toEqual({ type: "ask" });
+      expect(
+        decidePermission(request("edit", dangling), "auto", workspace),
+      ).toEqual({ type: "ask" });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

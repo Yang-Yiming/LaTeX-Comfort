@@ -17,6 +17,7 @@ import { findWorkspaceFiles } from "./file-mentions";
 import { AgentPanelController } from "./panel-controller";
 import { AgentPanelSurface } from "./panel-surface";
 import { AgentThreadStore } from "./thread-store";
+import { containedPathInRoots } from "./workspace-path";
 import type { AgentId, AgentApprovalMode, AgentSettings } from "./types";
 
 const LAST_AGENT_KEY = "latexComfort.agent.lastAgent";
@@ -110,19 +111,10 @@ async function authenticateTerminal(
 }
 
 function containedPath(candidate: string): string | undefined {
-  const folders = vscode.workspace.workspaceFolders ?? [];
-  for (const folder of folders) {
-    if (folder.uri.scheme !== "file") continue;
-    const root = folder.uri.fsPath;
-    const absolute = path.isAbsolute(candidate)
-      ? path.normalize(candidate)
-      : path.resolve(root, candidate);
-    const relative = path.relative(root, absolute);
-    if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
-      return absolute;
-    }
-  }
-  return undefined;
+  const roots = (vscode.workspace.workspaceFolders ?? [])
+    .filter((folder) => folder.uri.scheme === "file")
+    .map((folder) => folder.uri.fsPath);
+  return containedPathInRoots(roots, candidate);
 }
 
 async function openLocation(file: string, line?: number): Promise<void> {

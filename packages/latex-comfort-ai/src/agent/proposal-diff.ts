@@ -3,15 +3,32 @@ import * as vscode from "vscode";
 import type { AgentProposedDiff } from "./types";
 
 const SCHEME = "latex-comfort-agent-proposal";
+const MAX_CACHED_DOCUMENTS = 100;
 
-class ProposalContentProvider implements vscode.TextDocumentContentProvider {
+export class ProposalContentProvider implements vscode.TextDocumentContentProvider {
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   private readonly contents = new Map<string, string>();
+  private readonly maxEntries: number;
   readonly onDidChange = this.changed.event;
 
+  constructor(maxEntries = MAX_CACHED_DOCUMENTS) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
+
   set(uri: vscode.Uri, content: string): void {
-    this.contents.set(uri.toString(), content);
+    const key = uri.toString();
+    this.contents.delete(key);
+    this.contents.set(key, content);
+    while (this.contents.size > this.maxEntries) {
+      const oldest = this.contents.keys().next().value;
+      if (oldest === undefined) break;
+      this.contents.delete(oldest);
+    }
     this.changed.fire(uri);
+  }
+
+  delete(uri: vscode.Uri): void {
+    this.contents.delete(uri.toString());
   }
 
   provideTextDocumentContent(uri: vscode.Uri): string {
@@ -19,6 +36,7 @@ class ProposalContentProvider implements vscode.TextDocumentContentProvider {
   }
 
   dispose(): void {
+    this.contents.clear();
     this.changed.dispose();
   }
 }
@@ -30,6 +48,7 @@ class ProposalContentProvider implements vscode.TextDocumentContentProvider {
 export class AgentProposalDiff implements vscode.Disposable {
   private readonly provider = new ProposalContentProvider();
   private readonly registration: vscode.Disposable;
+  private readonly closeSubscription: vscode.Disposable;
   private sequence = 0;
 
   constructor(
@@ -39,6 +58,13 @@ export class AgentProposalDiff implements vscode.Disposable {
     this.registration = vscode.workspace.registerTextDocumentContentProvider(
       SCHEME,
       this.provider,
+    );
+    this.closeSubscription = vscode.workspace.onDidCloseTextDocument(
+      (document) => {
+        if (document.uri.scheme === SCHEME) {
+          this.provider.delete(document.uri);
+        }
+      },
     );
   }
 
@@ -69,6 +95,7 @@ export class AgentProposalDiff implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.closeSubscription.dispose();
     this.registration.dispose();
     this.provider.dispose();
   }

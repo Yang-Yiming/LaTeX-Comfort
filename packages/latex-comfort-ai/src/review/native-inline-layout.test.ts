@@ -3,6 +3,7 @@ import {
   acceptLensTitle,
   hunkHoverMarkdown,
   inlineChangePreview,
+  positionWithinSelection,
   rangeWithinSelection,
 } from "./native-inline-layout";
 
@@ -38,6 +39,89 @@ describe("native inline layout", () => {
     ).toEqual({
       start: { line: 7, character: 16 },
       end: { line: 7, character: 21 },
+    });
+  });
+
+  it("maps offsets accurately across CRLF line endings without column drift", () => {
+    const selection = {
+      start: { line: 3, character: 5 },
+      end: { line: 5, character: 5 },
+    };
+    const text = "one\r\ntwo\r\nthree";
+
+    // Word on the second line ("two" is at offsets 5..8)
+    expect(rangeWithinSelection(selection, text, 5, 8)).toEqual({
+      start: { line: 4, character: 0 },
+      end: { line: 4, character: 3 },
+    });
+
+    // Span crossing from line 1 through CRLF into line 3
+    expect(rangeWithinSelection(selection, text, 0, text.length)).toEqual({
+      start: { line: 3, character: 5 },
+      end: { line: 5, character: 5 },
+    });
+
+    // Offset landing between \r and \n stays at the logical end of the line
+    expect(positionWithinSelection(selection, text, 3)).toEqual({
+      line: 3,
+      character: 8,
+    });
+    expect(positionWithinSelection(selection, text, 4)).toEqual({
+      line: 3,
+      character: 8,
+    });
+    expect(positionWithinSelection(selection, text, 8)).toEqual({
+      line: 4,
+      character: 3,
+    });
+    expect(positionWithinSelection(selection, text, 9)).toEqual({
+      line: 4,
+      character: 3,
+    });
+    expect(positionWithinSelection(selection, text, 10)).toEqual({
+      line: 5,
+      character: 0,
+    });
+  });
+
+  it("handles consecutive CRLF blank lines and leading CRLF", () => {
+    const selection = {
+      start: { line: 1, character: 4 },
+      end: { line: 4, character: 1 },
+    };
+    const text = "\r\na\r\n\r\nb";
+
+    expect(positionWithinSelection(selection, text, 0)).toEqual({
+      line: 1,
+      character: 4,
+    });
+    expect(positionWithinSelection(selection, text, 1)).toEqual({
+      line: 1,
+      character: 4,
+    });
+    expect(positionWithinSelection(selection, text, 2)).toEqual({
+      line: 2,
+      character: 0,
+    });
+    expect(positionWithinSelection(selection, text, 4)).toEqual({
+      line: 2,
+      character: 1,
+    });
+    expect(positionWithinSelection(selection, text, 5)).toEqual({
+      line: 3,
+      character: 0,
+    });
+    expect(positionWithinSelection(selection, text, 6)).toEqual({
+      line: 3,
+      character: 0,
+    });
+    expect(positionWithinSelection(selection, text, 7)).toEqual({
+      line: 4,
+      character: 0,
+    });
+    expect(positionWithinSelection(selection, text, 8)).toEqual({
+      line: 4,
+      character: 1,
     });
   });
 

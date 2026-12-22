@@ -19,6 +19,8 @@
     "onCommand:latexComfort.ai.openAgent",
     "onCommand:latexComfort.ai.editSelection",
     "onCommand:latexComfort.ai.configureProvider",
+    "onCommand:latexComfort.ai.configureReviewSurface",
+    "onCommand:latexComfort.ai.agent.configureReview",
     "onCommand:latexComfort.ai.runAgent"
   ],
   "scripts": {
@@ -105,6 +107,9 @@
         },
         {
           "command": "latexComfort.ai.configureReviewSurface"
+        },
+        {
+          "command": "latexComfort.ai.agent.configureReview"
         },
         {
           "command": "latexComfort.ai.runAgent"
