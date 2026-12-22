@@ -1,4 +1,3 @@
-import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   COMMANDS,
@@ -8,6 +7,12 @@ import {
 import { runAgentCommand } from "./agent/command";
 import { agentDefinitions } from "./agent/definitions";
 import { runAcpAgent } from "./agent/runner";
+import {
+  activeFileDirectory,
+  authenticateInTerminal,
+  readAgentSettings,
+  workspaceDirectory,
+} from "./agent/vscode-helpers";
 import type {
   AgentAuthDecision,
   AgentAuthRequest,
@@ -192,26 +197,6 @@ export async function configureReviewSurface(
   );
 }
 
-function readAgentSettings(): AgentSettings {
-  const config = vscode.workspace.getConfiguration("latexComfort.ai.agent");
-  return {
-    opencodePath: config.get("opencodePath", "opencode"),
-    codexAcpPath: config.get("codexAcpPath", "codex-acp"),
-    codexPath: config.get("codexPath", "codex"),
-    opencodeModel: config.get("opencodeModel", ""),
-    codexModel: config.get("codexModel", ""),
-  };
-}
-
-function workspaceDirectory(): string | undefined {
-  return vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri.fsPath;
-}
-
-function activeFileDirectory(): string | undefined {
-  const uri = vscode.window.activeTextEditor?.document.uri;
-  return uri?.scheme === "file" ? path.dirname(uri.fsPath) : undefined;
-}
-
 async function selectAgentModel(
   agentId: AgentId,
   selection: AgentModelSelection,
@@ -274,25 +259,7 @@ async function authenticateAgent(
   if (!method) return { type: "cancelled" };
 
   if (method.type === "terminal") {
-    const definition = agentDefinitions(settings).find(
-      (candidate) => candidate.id === request.agentId,
-    );
-    if (!definition) return { type: "cancelled" };
-    const terminal = vscode.window.createTerminal({
-      name: `${definition.label} Login`,
-      shellPath: definition.command,
-      shellArgs: [...definition.args, ...(method.args ?? [])],
-      env: { ...process.env, ...definition.env, ...method.env },
-    });
-    const closed = new Promise<void>((resolve) => {
-      const subscription = vscode.window.onDidCloseTerminal((candidate) => {
-        if (candidate !== terminal) return;
-        subscription.dispose();
-        resolve();
-      });
-    });
-    terminal.show();
-    await closed;
+    await authenticateInTerminal(request.agentId, method, settings);
     return { type: "completed" };
   }
 

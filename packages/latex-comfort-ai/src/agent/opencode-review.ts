@@ -1,6 +1,7 @@
 import nodePath from "node:path";
 import * as vscode from "vscode";
 import { EDIT_ASK_RULE, insertEditAskRule } from "./opencode-config";
+import { activeFileDirectory, workspaceDirectory } from "./vscode-helpers";
 
 export const CONFIGURE_OPENCODE_REVIEW_COMMAND =
   "latexComfort.ai.agent.configureReview";
@@ -22,13 +23,8 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
 }
 
 async function configureOpenCodeReview(): Promise<void> {
-  const root =
-    vscode.workspace.workspaceFolders?.find((folder) => folder.uri.scheme === "file")?.uri ??
-    (vscode.window.activeTextEditor?.document.uri.scheme === "file"
-      ? vscode.Uri.file(
-          nodePath.dirname(vscode.window.activeTextEditor.document.uri.fsPath),
-        )
-      : undefined);
+  const rootPath = workspaceDirectory() ?? activeFileDirectory();
+  const root = rootPath ? vscode.Uri.file(rootPath) : undefined;
   if (!root) {
     void vscode.window.showWarningMessage(
       "Open a local folder before configuring OpenCode review.",

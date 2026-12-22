@@ -11,6 +11,7 @@ import type {
   AgentUiThreadSummary,
   AgentUiTurnSummary,
 } from "@latex-comfort/shared";
+import { isAbortError } from "./abort";
 import { getAgentDefinition } from "./definitions";
 import { decidePermission } from "./approval-policy";
 import { permissionDiffs } from "./permission-preview";
@@ -110,10 +111,6 @@ export interface AgentPanelControllerOptions {
   checkpoints?: AgentTurnCheckpointService;
   onTurnChanges?(turn: AgentUiTurnSummary): void;
   newThreadId?: () => string;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }
 
 function messageOf(error: unknown): string {
