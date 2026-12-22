@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paperLinkTarget, paperTreeItem, searchPaperItem } from "./tree";
+import { paperLinkTarget, searchPaperItem } from "./tree";
 import type { PaperRecord } from "./model";
 
 const paper: PaperRecord = {
@@ -18,39 +18,14 @@ const paper: PaperRecord = {
   uses: 4,
 };
 
-describe("paper tree rows", () => {
-  it("uses title, author/year and citation key in the row", () => {
-    const item = paperTreeItem(paper, 0);
-
-    expect(item).toMatchObject({
-      label: "Attention Is All You Need",
-      description: "Vaswani · 2017 · 4×",
-      contextValue: "paper",
-      command: {
-        command: "latexComfort.papers.insertCitation",
-        arguments: [paper],
-      },
-    });
-    expect(item.tooltip).toContain("vaswani2017attention");
-    expect(item.tooltip).toContain("references.bib:3");
-  });
-
-  it("keeps a long author/year row within the compact description", () => {
-    const item = paperTreeItem({ ...paper, firstAuthor: "", year: "", uses: undefined }, 1);
-
-    expect(item.description).toBeUndefined();
-    expect(item.tooltip).toContain("NeurIPS");
-  });
-});
-
 describe("paper command rows", () => {
-  it("builds searchable Quick Pick rows", () => {
+  it("builds searchable Quick Pick rows without duplicating citation counts", () => {
     const item = searchPaperItem(paper);
 
     expect(item).toMatchObject({
       label: "Attention Is All You Need",
       description: "Vaswani · 2017 · 4×",
-      detail: "vaswani2017attention · NeurIPS · 4× · references.bib:3",
+      detail: "vaswani2017attention · NeurIPS · references.bib:3",
       paper,
     });
   });

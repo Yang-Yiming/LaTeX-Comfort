@@ -11,6 +11,27 @@ import {
   type CitationOccurrence,
 } from "./citations";
 import { appendEntryText, citationText, renameBibtexKey } from "./edit";
+import {
+  buildCitationLocationItems,
+  buildLauncherTitleButtons,
+  buildPaperItemButtons,
+  buildPaperQuickPickMetadata,
+  buildQuickAddMetadata,
+  countLauncherPapers,
+  filterAndSortLauncherPapers,
+  formatCitationLocationsTitle,
+  formatLauncherTitle,
+  launcherFilterLabel,
+  launcherSortToPaperSort,
+  looksLikeDirectPaperInput,
+  nextLauncherFilter,
+  nextLauncherSort,
+  normalizeQuickAddInput,
+  paperSortToLauncherSort,
+  shouldShowQuickAdd,
+  type LauncherItemAction,
+  type LauncherTitleAction,
+} from "./launcher";
 import { bibliographyReferences, chooseBibliography } from "./locator";
 import { buildPaperRecords, findDuplicate, findDuplicateMatch, type PaperRecord } from "./model";
 import {
@@ -54,6 +75,22 @@ function isBibDocument(document: vscode.TextDocument): boolean {
   return document.languageId === "bibtex" || /\.bib$/iu.test(path);
 }
 
+type LauncherTitleButton = vscode.QuickInputButton & { action: LauncherTitleAction };
+type LauncherItemButton = vscode.QuickInputButton & { action: LauncherItemAction };
+
+type LauncherQuickPickItem = vscode.QuickPickItem & (
+  | { kind?: vscode.QuickPickItemKind.Default; itemKind: "paper"; paper: PaperRecord }
+  | { kind?: vscode.QuickPickItemKind.Default; itemKind: "quickAdd"; initialInput?: string }
+  | { kind?: vscode.QuickPickItemKind.Default; itemKind: "resetFilter" }
+  | { kind?: vscode.QuickPickItemKind.Default; itemKind: "selectBib" }
+  | { kind?: vscode.QuickPickItemKind.Default; itemKind: "info" }
+  | { kind: vscode.QuickPickItemKind.Separator; itemKind: "separator" }
+);
+
+type CitationLocationQuickPickItem = vscode.QuickPickItem & {
+  occurrence: CitationOccurrence;
+};
+
 export class PapersController implements vscode.WebviewViewProvider, vscode.Disposable {
   private webviewView: vscode.WebviewView | undefined;
   private bibliographyUri: vscode.Uri | undefined;
@@ -67,6 +104,8 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   private sort: PaperSort = "author";
   private pendingCandidates = new Map<string, TitleCandidate>();
   private generation = 0;
+  private hasLoaded = false;
+  private inFlightRefresh: Promise<void> | undefined;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -124,9 +163,10 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         LATEX_DOCUMENT_SELECTOR,
         { provideDefinition: (document, position) => this.provideDefinition(document, position) },
       ),
+      vscode.commands.registerCommand(PAPER_COMMANDS.quickOpen, () => this.openLauncher()),
       vscode.commands.registerCommand(PAPER_COMMANDS.refresh, () => this.refresh()),
       vscode.commands.registerCommand(PAPER_COMMANDS.add, () => this.triggerAdd()),
-      vscode.commands.registerCommand(PAPER_COMMANDS.search, () => this.search()),
+      vscode.commands.registerCommand(PAPER_COMMANDS.search, () => this.openLauncher()),
       vscode.commands.registerCommand(PAPER_COMMANDS.filter, () => this.chooseFilter()),
       vscode.commands.registerCommand(PAPER_COMMANDS.insertCitation, (paper?: PaperRecord) => this.insertCitation(paper)),
       vscode.commands.registerCommand(PAPER_COMMANDS.openEntry, (paper?: PaperRecord) => this.openEntry(paper)),
@@ -233,9 +273,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
         return;
       }
       case "openLocation": {
-        if (!this.currentFolder) return;
-        const uri = vscode.Uri.joinPath(this.currentFolder.uri, ...message.file.split("/"));
-        await this.openUriAtLine(uri, message.line);
+        await this.openLocation(message.file, message.line);
         return;
       }
       case "copyKey": {
@@ -274,13 +312,24 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
   }
 
+  private async openLocation(file: string, line: number): Promise<void> {
+    if (!this.currentFolder) return;
+    const uri = vscode.Uri.joinPath(this.currentFolder.uri, ...file.split("/"));
+    await this.openUriAtLine(uri, line);
+  }
+
   private async openUriAtLine(uri: vscode.Uri, lineNumber: number): Promise<void> {
-    const document = await vscode.workspace.openTextDocument(uri);
-    const editor = await vscode.window.showTextDocument(document, { preview: true });
-    const line = Math.max(0, lineNumber - 1);
-    const range = new vscode.Range(line, 0, line, 0);
-    editor.selection = new vscode.Selection(range.start, range.start);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    try {
+      const document = await vscode.workspace.openTextDocument(uri);
+      const editor = await vscode.window.showTextDocument(document, { preview: true });
+      const line = Math.max(0, lineNumber - 1);
+      const range = new vscode.Range(line, 0, line, 0);
+      editor.selection = new vscode.Selection(range.start, range.start);
+      editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(`Could not open ${uri.path}: ${message}`);
+    }
   }
 
   private async handleWebviewLookup(input: string): Promise<void> {
@@ -432,7 +481,22 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }, 150);
   }
 
-  private async refresh(folderOverride?: vscode.WorkspaceFolder): Promise<void> {
+  private refresh(folderOverride?: vscode.WorkspaceFolder): Promise<void> {
+    if (this.refreshTimer) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
+    const run = this.performRefresh(folderOverride);
+    this.inFlightRefresh = run;
+    void run.finally(() => {
+      if (this.inFlightRefresh === run) {
+        this.inFlightRefresh = undefined;
+      }
+    });
+    return run;
+  }
+
+  private async performRefresh(folderOverride?: vscode.WorkspaceFolder): Promise<void> {
     const generation = ++this.generation;
     const active = this.activeLatexEditor();
     const activeFolder = active ? vscode.workspace.getWorkspaceFolder(active.document.uri) : undefined;
@@ -620,7 +684,35 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     this.discoveredCount = discoveredCount;
     this.parseErrors = errors;
     this.statusMessage = message;
+    this.hasLoaded = true;
     this.postState();
+  }
+
+  private pendingFolderRefresh(): vscode.WorkspaceFolder | undefined {
+    const active = this.activeLatexEditor();
+    const activeFolder = active ? vscode.workspace.getWorkspaceFolder(active.document.uri) : undefined;
+    return activeFolder && activeFolder.uri.toString() !== this.currentFolder?.uri.toString()
+      ? activeFolder
+      : undefined;
+  }
+
+  private needsLibraryLoad(): boolean {
+    return Boolean(
+      this.inFlightRefresh
+      || !this.hasLoaded
+      || this.refreshTimer
+      || this.pendingFolderRefresh(),
+    );
+  }
+
+  private async ensureLibraryLoaded(): Promise<void> {
+    while (this.inFlightRefresh) {
+      await this.inFlightRefresh;
+    }
+    const changedFolder = this.pendingFolderRefresh();
+    if (!this.hasLoaded || this.refreshTimer || changedFolder) {
+      await this.refresh(changedFolder);
+    }
   }
 
   private paperByKey(key: string): PaperRecord | undefined {
@@ -739,6 +831,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   }
 
   private async pickPaper(): Promise<PaperRecord | undefined> {
+    await this.ensureLibraryLoaded();
     if (!this.papers.length) {
       void vscode.window.showInformationMessage("No papers are available in the project bibliography.");
       return undefined;
@@ -755,16 +848,350 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     return picked?.paper;
   }
 
-  private async search(): Promise<void> {
-    const paper = await this.pickPaper();
-    if (paper) await this.insertCitation(paper);
+  private async openLauncher(initialQuery?: string): Promise<void> {
+    const targetEditor = this.activeLatexEditor();
+    const quickPick = vscode.window.createQuickPick<LauncherQuickPickItem>();
+    quickPick.matchOnDescription = false;
+    quickPick.matchOnDetail = false;
+    quickPick.ignoreFocusOut = false;
+    if (initialQuery) {
+      quickPick.value = initialQuery;
+    }
+
+    const disposables: vscode.Disposable[] = [];
+    let disposed = false;
+    let handled = false;
+    let loading = this.needsLibraryLoad();
+
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      for (const disposable of disposables) disposable.dispose();
+      quickPick.dispose();
+    };
+
+    const renderLauncher = () => {
+      if (disposed) return;
+      const launcherSort = paperSortToLauncherSort(this.sort);
+      const counts = countLauncherPapers(this.papers);
+      const bibName = this.bibliographyUri
+        ? this.relativeToFolder(this.bibliographyUri, this.currentFolder)
+        : undefined;
+
+      quickPick.title = formatLauncherTitle(bibName, this.filter, launcherSort, counts);
+      quickPick.buttons = buildLauncherTitleButtons(this.filter, launcherSort).map(
+        (descriptor): LauncherTitleButton => ({
+          iconPath: new vscode.ThemeIcon(descriptor.icon),
+          tooltip: descriptor.tooltip,
+          action: descriptor.action,
+        }),
+      );
+
+      if (this.status === "no-workspace") {
+        quickPick.placeholder = "Open a workspace folder to use Papers";
+        quickPick.items = [
+          {
+            itemKind: "info",
+            label: "$(folder-opened) Open a workspace folder",
+            description: "Papers requires an open workspace folder",
+            alwaysShow: true,
+          },
+        ];
+        return;
+      }
+
+      if (
+        this.status === "no-bibliography"
+        || (this.status === "error" && this.papers.length === 0)
+      ) {
+        quickPick.placeholder = this.status === "error"
+          ? "Could not read bibliography — select or fix your .bib file"
+          : "No bibliography selected — select a .bib file to get started";
+        quickPick.items = [
+          {
+            itemKind: "selectBib",
+            label: "$(book) Select bibliography…",
+            description: this.statusMessage ?? "Choose a .bib file in this workspace",
+            alwaysShow: true,
+          },
+        ];
+        return;
+      }
+
+      const query = quickPick.value;
+      if (this.papers.length === 0) {
+        quickPick.placeholder = "Bibliography is empty — type a DOI, arXiv ID, title, or BibTeX to add";
+        const quickAdd = buildQuickAddMetadata(query);
+        const items: LauncherQuickPickItem[] = [
+          {
+            itemKind: "quickAdd",
+            label: quickAdd.label,
+            description: quickAdd.description,
+            ...(quickAdd.detail ? { detail: quickAdd.detail } : {}),
+            ...(quickAdd.initialInput ? { initialInput: quickAdd.initialInput } : {}),
+            alwaysShow: true,
+          },
+          {
+            kind: vscode.QuickPickItemKind.Separator,
+            itemKind: "separator",
+            label: "Bibliography",
+          },
+          {
+            itemKind: "selectBib",
+            label: "$(book) Select bibliography…",
+            description: bibName ? `Current: ${bibName}` : "Choose a .bib file in this workspace",
+            alwaysShow: true,
+          },
+        ];
+        quickPick.items = items;
+        return;
+      }
+
+      quickPick.placeholder = "Search title, author, year, key, venue, DOI, or arXiv… (Enter to cite)";
+      const matched = filterAndSortLauncherPapers(this.papers, query, this.filter, launcherSort);
+      const items: LauncherQuickPickItem[] = matched.map((paper) => {
+        const meta = buildPaperQuickPickMetadata(paper);
+        return {
+          itemKind: "paper",
+          paper,
+          label: meta.label,
+          description: meta.description,
+          detail: meta.detail,
+          alwaysShow: true,
+          buttons: buildPaperItemButtons(paper).map(
+            (descriptor): LauncherItemButton => ({
+              iconPath: new vscode.ThemeIcon(descriptor.icon),
+              tooltip: descriptor.tooltip,
+              action: descriptor.action,
+            }),
+          ),
+        };
+      });
+
+      if (matched.length === 0 && this.filter !== "all") {
+        const allMatchedCount = filterAndSortLauncherPapers(this.papers, query, "all", launcherSort).length;
+        if (allMatchedCount > 0 || !query.trim()) {
+          items.push({
+            itemKind: "resetFilter",
+            label: query.trim()
+              ? `$(filter) Show all papers (${allMatchedCount} ${allMatchedCount === 1 ? "match" : "matches"} in All)`
+              : `$(filter) Show all papers (${this.papers.length})`,
+            description: query.trim()
+              ? `Currently filtering by ${launcherFilterLabel(this.filter)}`
+              : `No ${launcherFilterLabel(this.filter).toLowerCase()} papers in this project`,
+            alwaysShow: true,
+          });
+        }
+      }
+
+      if (shouldShowQuickAdd(query, matched.length, this.papers.length)) {
+        if (matched.length > 0) {
+          items.push({
+            kind: vscode.QuickPickItemKind.Separator,
+            itemKind: "separator",
+            label: "Quick Add",
+          });
+        }
+        const quickAdd = buildQuickAddMetadata(query);
+        items.push({
+          itemKind: "quickAdd",
+          label: quickAdd.label,
+          description: quickAdd.description,
+          ...(quickAdd.detail ? { detail: quickAdd.detail } : {}),
+          ...(quickAdd.initialInput ? { initialInput: quickAdd.initialInput } : {}),
+          alwaysShow: true,
+        });
+      }
+
+      quickPick.items = items;
+    };
+
+    disposables.push(
+      quickPick.onDidChangeValue(() => {
+        if (loading || disposed) return;
+        renderLauncher();
+      }),
+      quickPick.onDidAccept(() => {
+        if (loading || handled || disposed) return;
+        const selected = quickPick.selectedItems[0];
+        if (!selected || selected.itemKind === "separator" || selected.itemKind === "info") return;
+        if (selected.itemKind === "resetFilter") {
+          this.filter = "all";
+          this.postState();
+          renderLauncher();
+          return;
+        }
+        handled = true;
+        quickPick.hide();
+        switch (selected.itemKind) {
+          case "paper":
+            void this.insertCitation(selected.paper, targetEditor);
+            return;
+          case "quickAdd":
+            void this.addPaper(selected.initialInput, targetEditor);
+            return;
+          case "selectBib":
+            void this.selectBibliography().then((changed) => {
+              if (changed) void this.openLauncher();
+            });
+            return;
+        }
+      }),
+      quickPick.onDidTriggerButton((rawButton) => {
+        if (loading || handled || disposed) return;
+        const button = rawButton as LauncherTitleButton;
+        switch (button.action) {
+          case "cycleFilter":
+            this.filter = nextLauncherFilter(this.filter);
+            this.postState();
+            renderLauncher();
+            return;
+          case "cycleSort": {
+            const nextSort = nextLauncherSort(paperSortToLauncherSort(this.sort));
+            this.sort = launcherSortToPaperSort(nextSort);
+            this.postState();
+            renderLauncher();
+            return;
+          }
+          case "addPaper": {
+            const query = quickPick.value.trim();
+            const prefill = looksLikeDirectPaperInput(query)
+              ? normalizeQuickAddInput(query)
+              : undefined;
+            handled = true;
+            quickPick.hide();
+            void this.addPaper(prefill, targetEditor);
+            return;
+          }
+          case "selectBib":
+            handled = true;
+            quickPick.hide();
+            void this.selectBibliography().then((changed) => {
+              if (changed) void this.openLauncher();
+            });
+            return;
+          case "refresh":
+            loading = true;
+            quickPick.busy = true;
+            void this.refresh().then(() => {
+              if (disposed) return;
+              loading = false;
+              quickPick.busy = false;
+              renderLauncher();
+            });
+            return;
+        }
+      }),
+      quickPick.onDidTriggerItemButton((event) => {
+        if (loading || handled || disposed) return;
+        if (event.item.itemKind !== "paper") return;
+        const button = event.button as LauncherItemButton;
+        const paper = event.item.paper;
+        const currentQuery = quickPick.value;
+        handled = true;
+        quickPick.hide();
+        switch (button.action) {
+          case "copyKey":
+            void this.copyKey(paper);
+            return;
+          case "openEntry":
+            void this.openEntry(paper);
+            return;
+          case "jumpCitations":
+            void this.jumpToCitations(paper, currentQuery);
+            return;
+          case "openLink":
+            void this.openLink(paper);
+            return;
+        }
+      }),
+      quickPick.onDidHide(cleanup),
+    );
+
+    if (loading) {
+      quickPick.title = "Papers";
+      quickPick.placeholder = "Loading project bibliography…";
+      quickPick.busy = true;
+      quickPick.items = [];
+      quickPick.show();
+      await this.ensureLibraryLoaded();
+      if (disposed) return;
+      loading = false;
+      quickPick.busy = false;
+      renderLauncher();
+    } else {
+      renderLauncher();
+      quickPick.show();
+    }
   }
 
-  private async insertCitation(selected?: PaperRecord): Promise<void> {
+  private async jumpToCitations(paper: PaperRecord, returnQuery?: string): Promise<void> {
+    const occurrences = paper.occurrences ?? [];
+    if (!occurrences.length) {
+      void vscode.window.showInformationMessage(`No citation locations found for ${paper.key}.`);
+      return;
+    }
+    if (occurrences.length === 1) {
+      const only = occurrences[0]!;
+      await this.openLocation(only.file, only.line);
+      return;
+    }
+
+    const picker = vscode.window.createQuickPick<CitationLocationQuickPickItem>();
+    picker.title = formatCitationLocationsTitle(paper, occurrences.length);
+    picker.placeholder = `Select a citation location for "${paper.title}"`;
+    picker.matchOnDescription = true;
+    picker.matchOnDetail = true;
+    picker.buttons = [vscode.QuickInputButtons.Back];
+    picker.items = buildCitationLocationItems(occurrences);
+
+    const disposables: vscode.Disposable[] = [];
+    let disposed = false;
+    let handled = false;
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      for (const disposable of disposables) disposable.dispose();
+      picker.dispose();
+    };
+
+    disposables.push(
+      picker.onDidTriggerButton((button) => {
+        if (button !== vscode.QuickInputButtons.Back || handled || disposed) return;
+        handled = true;
+        picker.hide();
+        void this.openLauncher(returnQuery);
+      }),
+      picker.onDidAccept(() => {
+        if (handled || disposed) return;
+        const picked = picker.selectedItems[0];
+        if (!picked) return;
+        handled = true;
+        picker.hide();
+        void this.openLocation(picked.occurrence.file, picked.occurrence.line);
+      }),
+      picker.onDidHide(cleanup),
+    );
+
+    picker.show();
+  }
+
+  private async insertCitation(selected?: PaperRecord, targetEditor?: vscode.TextEditor): Promise<void> {
     const paper = selected ?? await this.pickPaper();
     if (!paper) return;
     const command = citationText(paper.key);
-    const editor = this.activeLatexEditor();
+    let editor: vscode.TextEditor | undefined;
+    if (targetEditor && !targetEditor.document.isClosed && isLatexDocument(targetEditor.document)) {
+      editor = vscode.window.activeTextEditor === targetEditor
+        ? targetEditor
+        : await vscode.window.showTextDocument(targetEditor.document, {
+            viewColumn: targetEditor.viewColumn,
+            preview: false,
+            preserveFocus: false,
+          });
+    } else {
+      editor = this.activeLatexEditor();
+    }
     if (!editor) {
       await vscode.env.clipboard.writeText(command);
       void vscode.window.showInformationMessage(`${command} copied. Open a LaTeX editor to insert it.`);
@@ -780,12 +1207,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   private async openEntry(selected?: PaperRecord): Promise<void> {
     const paper = selected ?? await this.pickPaper();
     if (!paper || !this.bibliographyUri) return;
-    const document = await vscode.workspace.openTextDocument(this.bibliographyUri);
-    const editor = await vscode.window.showTextDocument(document, { preview: true });
-    const line = Math.max(0, paper.line - 1);
-    const range = new vscode.Range(line, 0, line, 0);
-    editor.selection = new vscode.Selection(range.start, range.start);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    await this.openUriAtLine(this.bibliographyUri, paper.line);
   }
 
   private async copyKey(selected?: PaperRecord): Promise<void> {
@@ -832,22 +1254,31 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
   }
 
-  private async addPaper(): Promise<void> {
-    const input = await vscode.window.showInputBox({
-      title: "Add Paper",
-      prompt: "Enter a DOI, arXiv id, paper title, URL or one BibTeX entry.",
-      placeHolder: "10.1038/nature14539 or arXiv:1706.03762 or Attention Is All You Need",
-      ignoreFocusOut: true,
-    });
-    if (!input?.trim()) return;
+  private async addPaper(initialInput?: string, targetEditor?: vscode.TextEditor): Promise<void> {
+    const rawInput = initialInput?.trim()
+      ? initialInput
+      : await vscode.window.showInputBox({
+          title: "Add Paper",
+          prompt: "Enter a DOI, arXiv id, paper title, URL or one BibTeX entry.",
+          placeHolder: "10.1038/nature14539 or arXiv:1706.03762 or Attention Is All You Need",
+          ignoreFocusOut: true,
+        });
+    const input = rawInput?.trim();
+    if (!input) return;
 
-    const latexEditor = this.activeLatexEditor();
+    const latexEditor = targetEditor && !targetEditor.document.isClosed && isLatexDocument(targetEditor.document)
+      ? targetEditor
+      : this.activeLatexEditor();
     const latexSelection = latexEditor?.selection;
     try {
       let resolved: ResolvedReference;
-      if (detectReferenceInput(input) === "title") {
-        const candidates = await this.withRequestTimeout(8_000, (signal) =>
-          searchTitleCandidates(input, this.resolverDeps(signal)),
+      const inputKind = detectReferenceInput(input);
+      if (inputKind === "title") {
+        const candidates = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "Searching Crossref…" },
+          () => this.withRequestTimeout(8_000, (signal) =>
+            searchTitleCandidates(input, this.resolverDeps(signal)),
+          ),
         );
         if (!candidates.length) {
           void vscode.window.showInformationMessage("Crossref did not find a matching paper.");
@@ -860,19 +1291,27 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
           matchOnDetail: true,
         });
         if (!picked) return;
-        resolved = await this.withRequestTimeout(8_000, async (signal) => ({
-          ...(await resolveDoi(picked.candidate.doi, this.resolverDeps(signal))),
-          kind: "title" as const,
-        }));
-      } else {
+        resolved = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "Fetching paper metadata…" },
+          () => this.withRequestTimeout(8_000, async (signal) => ({
+            ...(await resolveDoi(picked.candidate.doi, this.resolverDeps(signal))),
+            kind: "title" as const,
+          })),
+        );
+      } else if (inputKind === "bibtex") {
         resolved = await this.withRequestTimeout(8_000, (signal) =>
           resolveReference(input, this.resolverDeps(signal)),
         );
+      } else {
+        resolved = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "Looking up paper…" },
+          () => this.withRequestTimeout(8_000, (signal) =>
+            resolveReference(input, this.resolverDeps(signal)),
+          ),
+        );
       }
 
-      if (!this.bibliographyUri) {
-        await this.refresh(this.currentFolder);
-      }
+      await this.ensureLibraryLoaded();
       if (!this.bibliographyUri) {
         void vscode.window.showErrorMessage("Select a project bibliography before adding a paper.");
         return;
@@ -891,7 +1330,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
           "Insert Citation",
           "Open Bibliography Entry",
         );
-        if (action === "Insert Citation") await this.insertCitation(existing);
+        if (action === "Insert Citation") await this.insertCitation(existing, latexEditor);
         if (action === "Open Bibliography Entry") await this.openEntry(existing);
         return;
       }
@@ -929,7 +1368,10 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       );
       if (next === "Insert Citation") {
         if (latexEditor && !latexEditor.document.isClosed && latexSelection) {
-          const editor = await vscode.window.showTextDocument(latexEditor.document, { preview: false });
+          const editor = await vscode.window.showTextDocument(latexEditor.document, {
+            viewColumn: latexEditor.viewColumn,
+            preview: false,
+          });
           editor.selection = latexSelection;
           await editor.edit((builder) => {
             if (latexSelection.isEmpty) builder.insert(latexSelection.active, citationText(resolved.key));
@@ -946,11 +1388,11 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
   }
 
-  private async selectBibliography(): Promise<void> {
+  private async selectBibliography(): Promise<boolean> {
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (!folders.length) {
       void vscode.window.showErrorMessage("Open a workspace folder first.");
-      return;
+      return false;
     }
     const candidates: Array<{ label: string; description?: string; folder: vscode.WorkspaceFolder; uri: vscode.Uri }> = [];
     for (const folder of folders) {
@@ -966,14 +1408,14 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
     }
     if (!candidates.length) {
       void vscode.window.showInformationMessage("No .bib files were found in this workspace.");
-      return;
+      return false;
     }
     const picked = await vscode.window.showQuickPick(candidates, {
       title: "Select Bibliography",
       placeHolder: "Choose the bibliography used by Papers",
       matchOnDescription: true,
     });
-    if (!picked) return;
+    if (!picked) return false;
     const relative = this.relativeToFolder(picked.uri, picked.folder);
     if (picked.folder.uri.scheme === "file") {
       try {
@@ -989,5 +1431,6 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       await this.saveBibliographyInState(picked.folder, relative);
     }
     await this.refresh(picked.folder);
+    return true;
   }
 }
