@@ -1,18 +1,31 @@
 # LaTeX Comfort AI
 
-AI selection editing for LaTeX Comfort.
+AI selection editing and ACP Agent integration for LaTeX Comfort.
 
-Select text, run **LaTeX Comfort AI: Edit Selection…**, choose Proofread,
-Polish or Rewrite, and review the local word-level diff before applying it.
-The document is not modified until you accept.
+Select text, run **LaTeX Comfort AI: Edit Selection…**, choose **Proofread**,
+**Polish**, **Tighten**, **Academic English**, or **Rewrite…**, and review the
+local word-level diff before applying it. The document is not modified until
+you accept. Edge whitespace from the selection is preserved automatically, and
+**LaTeX protection guardrails** hold hunks touching math, citations,
+labels/refs, environments, or comments unchecked for explicit opt-in during
+Proofread, Polish, and Tighten.
 
-Configure a provider with **LaTeX Comfort AI: Configure Provider**. API keys are
-stored in VS Code SecretStorage.
+Configure a provider with **LaTeX Comfort AI: Configure Provider**:
 
-**LaTeX Comfort AI: Configure Review Surface** switches the selection diff
-between the native inline editor, the experimental editor inset, and a side
-panel. **LaTeX Comfort AI: Run Agent** sends a one-off prompt to a local CLI
-agent and streams progress to an output channel without opening the panel.
+- **VS Code Language Model** (`vscode-lm`) — uses models exposed by installed VS Code chat providers.
+- **DeepSeek** (`deepseek`) — official DeepSeek API (default model `deepseek-flash`).
+- **OpenCode Go** (`opencode-go`) — OpenCode subscription endpoint (default model `deepseek-v4.1-flash`).
+- **OpenAI-compatible API** (`openai-compatible`) — OpenAI, Ollama, LM Studio, or another compatible endpoint.
+
+API keys are stored in VS Code SecretStorage.
+
+**LaTeX Comfort AI: Configure Review Surface** (`latexComfort.ai.review.presentation`)
+switches the selection diff in the stable extension between `auto`, `inline`
+(native decorations + CodeLens), and `sidePanel` (review card beside the
+editor). The Proposed `editorInset` surface is available in the separate
+`latex-comfort-ai-experimental` build. **LaTeX Comfort AI: Run Agent** sends a
+one-off prompt to a local CLI agent and streams progress to an output channel
+without opening the panel.
 
 This extension requires the **LaTeX Comfort** core extension.
 
@@ -30,6 +43,17 @@ opens; use **Manage visible models** in the model menu to curate the selector.
 Tool activity and permission requests appear inline; stopping or starting a new
 thread closes the current ACP session.
 
+Permission prompts are controlled by `latexComfort.ai.agent.approvalMode`
+(also selectable from the composer's permissions picker):
+
+- `approval-required` (default, **Ask before edits and commands**) — asks before every file edit and command, showing the proposed diff before an edit is written.
+- `auto` (**Ask for risky actions**) — auto-approves routine workspace edits, but asks before shell commands, deletes, network access, and edits outside the workspace.
+- `full-access` (**Never ask**) — never shows tool permission prompts.
+
+For OpenCode, run **LaTeX Comfort AI: Configure OpenCode Review** once per
+workspace so its `edit` permission resolves to `ask` and edits trigger a review
+prompt.
+
 Saved threads are stored locally and can be reopened from the history button.
 Each completed turn records the text files it changed. Open **History → Changes**
 and choose a file to inspect it in VS Code's native diff editor. When the agent
@@ -41,11 +65,21 @@ Each turn can open all of its file diffs or restore the files it changed. Restor
 is fail-closed: a file modified after the agent turn is skipped rather than
 overwritten.
 
-When a turn changes files, review opens automatically. Added lines are decorated
-in place, removed text is shown beside its anchor line, and each hunk gets
-**Approve** / **Reject** CodeLens actions. Approve keeps the agent's text;
-Reject restores that hunk to its pre-turn content. After every hunk is resolved,
-the next changed file opens automatically. Closing the review stops the queue.
+By default (`latexComfort.ai.agent.review.autoOpenDiff` is `false`), when a turn
+changes files, a **`Review N change(s)`** button appears in the status bar (and
+**History → Changes** also opens diffs). Set
+`latexComfort.ai.agent.review.autoOpenDiff` to `true` to open turn diffs
+automatically when the agent finishes.
+
+Agent review opens VS Code's native diff editor (`vscode.diff`), comparing the
+pre-turn checkpoint against the live workspace file, with per-hunk **Approve
+change** / **Reject change** CodeLens actions plus **Approve all in this file**
+and **Close review** CodeLens (and **Approve all** / **Close agent review**
+status bar actions). Approving keeps the agent's text; rejecting restores that
+hunk to its pre-turn content. After every hunk in a file is resolved, the next
+changed file opens automatically; closing the review stops the queue. Files
+modified after the agent turn are skipped so later user edits are never treated
+as agent changes.
 
 The panel uses your locally installed and authenticated CLI agents. OpenCode is
 started with `opencode acp`; Codex uses `codex-acp` and the configured Codex

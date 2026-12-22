@@ -4,20 +4,18 @@ LaTeX Comfort's Papers view is a project-scoped bibliography explorer. It reads 
 
 ## What it does
 
-- Lists the entries in the project's primary `.bib` file.
-- Searches by title, author, citation key, DOI, arXiv id or URL.
+- Displays the entries from the project's primary `.bib` file in a Papers Webview sidebar.
+- Filters entries live with an inline search bar matching title, author, citation key, venue, year, DOI, arXiv ID, or URL.
+- Provides filter pills (`All`, `Cited`, `Uncited`) with live counts and a sort selector (`Author`, `Year ↓`, `Most cited`, `Bib order`).
+- Renders expandable paper cards with quick actions (`Cite`, `Copy`, `.bib`, `Link`) plus full authors, abstract, a clickable citation occurrence jump list (`In this project`) across workspace `.tex` and `.ltx` files, and collapsible raw BibTeX.
+- Supports drag-and-drop citation insertion: drag a paper card into an editor to insert `\cite{key}`.
+- Includes an inline **Add Paper** drawer accepting a DOI, DOI URL, arXiv ID/URL, paper title, or BibTeX entry — with a Crossref title candidate picker, duplicate warning banner (matching DOI, arXiv ID, citation key, or title/year with `Insert Citation` / `Open .bib` actions), editable citation key, collapsible BibTeX preview, and `Add` / `Add & Cite` buttons. Falls back to VS Code's InputBox/QuickPick flow when the Papers view has not been opened.
+- Recovers leniently from BibTeX syntax errors, surfacing `Open line N` warning banners while keeping valid entries usable.
 - Completes citation keys while typing common `\cite`-family commands.
 - Shows paper metadata when hovering a citation key.
 - Jumps from a citation key to its `.bib` entry with Go to Definition.
-- Inserts `\cite{key}` at the caret or over the active selection.
-- Opens a citation's bibliography entry at its source line.
-- Copies citation keys.
-- Opens DOI, arXiv and URL targets in the browser.
-- Adds one paper by DOI, DOI URL, arXiv id/URL, title or BibTeX.
-- Detects duplicate DOI, arXiv id, citation key and exact title/year matches.
-- Counts citation use across the workspace folder's `.tex` and `.ltx` files.
-- Filters Papers to all, cited or uncited entries.
-- Preserves the existing bibliography and appends through VS Code's undoable edit API.
+- Inserts `\cite{key}` at the caret or over the active selection, opens bibliography entries at their source line, copies citation keys, and opens DOI, arXiv, and URL targets in the browser.
+- Preserves the existing bibliography and appends new entries through VS Code's undoable edit API.
 
 ## Finding the bibliography
 
@@ -30,7 +28,7 @@ Papers chooses the primary bibliography in this order:
 
 If more than one `.bib` file exists and none is named, run **LaTeX Comfort: Select Bibliography**.
 
-In a multi-root workspace, Papers follows the workspace folder of the active editor. **Select Bibliography** lists `.bib` files from every root and stores the choice in the selected folder's workspace settings.
+In a multi-root workspace, Papers follows the workspace folder of the active editor. **Select Bibliography** lists `.bib` files from every root and saves the choice in `WorkspaceFolder` settings (`latexComfort.papers.bibliographyPath`) for `file://` workspaces, or in per-folder `workspaceState` for virtual workspaces (such as `overleaf-workshop://`) or when folder settings cannot be written.
 
 ## Commands
 
@@ -62,6 +60,6 @@ Current limits:
 - paper notes;
 - Zotero database browsing;
 - linked-library synchronization;
-- bibliography auditing or citation-health checks;
+- deeper bibliography auditing (basic undefined-citation and uncited-entry checks are available in **LaTeX Comfort: Run Submission Preflight**);
 - visual BibTeX editing;
 - cross-workspace/global libraries.
