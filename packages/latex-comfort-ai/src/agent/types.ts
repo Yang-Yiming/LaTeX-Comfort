@@ -1,7 +1,4 @@
-import type {
-  AgentUiApprovalMode,
-  AgentUiAttachment,
-} from "@latex-comfort/shared";
+import type { AgentUiApprovalMode } from "@latex-comfort/shared";
 
 export type AgentId = "opencode" | "codex";
 
@@ -79,18 +76,6 @@ export type AgentEvent =
   | { type: "config"; options: AgentConfigOption[] }
   | { type: "commands"; commands: AgentCommand[] };
 
-export interface AgentRunRequest {
-  definition: AgentDefinition;
-  cwd: string;
-  prompt: string;
-  attachments?: AgentUiAttachment[];
-  onEvent(event: AgentEvent): void;
-  requestPermission(request: AgentPermissionRequest): Promise<string | undefined>;
-  selectModel?(selection: AgentModelSelection): Promise<string | undefined>;
-  authenticate?(request: AgentAuthRequest): Promise<AgentAuthDecision>;
-  signal?: AbortSignal;
-}
-
 export interface AgentPermissionRequest {
   toolCallId?: string;
   toolKind?: AgentToolKind;
@@ -109,11 +94,6 @@ export interface AgentPermissionOption {
 export interface AgentModelOption {
   value: string;
   label: string;
-}
-
-export interface AgentModelSelection {
-  current?: string;
-  options: AgentModelOption[];
 }
 
 export interface AgentAuthMethod {

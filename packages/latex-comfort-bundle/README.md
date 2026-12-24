@@ -3,7 +3,7 @@
 Installs both:
 
 - **LaTeX Comfort** — core LaTeX writing utilities, project-scoped Papers view, image paste/drop into figure environments, CSV/TSV/Markdown table conversion to `booktabs`, and Submission Preflight.
-- **LaTeX Comfort AI** — AI selection editing (with LaTeX protection guardrails), ACP Agent panel (OpenCode / Codex), and one-off Run Agent command.
+- **LaTeX Comfort AI** — AI selection editing (with LaTeX protection guardrails) and ACP Agent panel (OpenCode / Codex).
 
 You can also install either extension independently. The AI extension requires
 the core extension.

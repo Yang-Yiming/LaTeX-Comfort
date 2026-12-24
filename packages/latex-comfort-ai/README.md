@@ -26,9 +26,7 @@ API keys are stored in VS Code SecretStorage.
 switches the selection diff in the stable extension between `auto`, `inline`
 (native decorations + CodeLens), and `sidePanel` (review card beside the
 editor). The Proposed `editorInset` surface is available in the separate
-`latex-comfort-ai-experimental` build. **LaTeX Comfort AI: Run Agent** sends a
-one-off prompt to a local CLI agent and streams progress to an output channel
-without opening the panel.
+`latex-comfort-ai-experimental` build.
 
 This extension requires the **LaTeX Comfort** core extension.
 

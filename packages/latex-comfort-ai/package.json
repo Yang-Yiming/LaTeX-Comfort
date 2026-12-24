@@ -20,8 +20,7 @@
     "onCommand:latexComfort.ai.editSelection",
     "onCommand:latexComfort.ai.configureProvider",
     "onCommand:latexComfort.ai.configureReviewSurface",
-    "onCommand:latexComfort.ai.agent.configureReview",
-    "onCommand:latexComfort.ai.runAgent"
+    "onCommand:latexComfort.ai.agent.configureReview"
   ],
   "scripts": {
     "build": "node esbuild.mjs",
@@ -80,11 +79,6 @@
         "command": "latexComfort.ai.agent.configureReview",
         "title": "Configure OpenCode Review",
         "category": "LaTeX Comfort AI"
-      },
-      {
-        "command": "latexComfort.ai.runAgent",
-        "title": "Run Agent",
-        "category": "LaTeX Comfort AI"
       }
     ],
     "menus": {
@@ -110,9 +104,6 @@
         },
         {
           "command": "latexComfort.ai.agent.configureReview"
-        },
-        {
-          "command": "latexComfort.ai.runAgent"
         }
       ]
     },

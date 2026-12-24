@@ -7,7 +7,7 @@ LaTeX Comfort is designed to work alongside **LaTeX Workshop**: build, PDF previ
 This repository contains four extension packages (plus an internal `@latex-comfort/shared` package at `packages/shared`):
 
 - **LaTeX Comfort** (`packages/latex-comfort`) — core LaTeX writing utilities, project-scoped Papers view, figure paste/drop, table conversion, and Submission Preflight.
-- **LaTeX Comfort AI** (`packages/latex-comfort-ai`) — optional AI selection editing, ACP Agent panel, and one-off Run Agent command.
+- **LaTeX Comfort AI** (`packages/latex-comfort-ai`) — optional AI selection editing and ACP Agent panel.
 - **LaTeX Comfort AI Experimental** (`packages/latex-comfort-ai-experimental`) — local-install AI build enabling VS Code's Proposed `editorInsets` review card.
 - **LaTeX Comfort Bundle** (`packages/latex-comfort-bundle`) — extension pack that installs both `latex-comfort` and `latex-comfort-ai`.
 
@@ -35,7 +35,6 @@ The AI extension currently includes:
 - **Providers** — **LaTeX Comfort AI: Configure Provider** supports four built-in providers: **VS Code Language Model** (`vscode-lm`), **DeepSeek** (`deepseek`), **OpenCode Go** (`opencode-go`), and **OpenAI-compatible API** (`openai-compatible`, such as OpenAI, Ollama, or LM Studio). API keys are stored in VS Code SecretStorage.
 - **Agent panel** — **LaTeX Comfort AI: Open Agent** talks to a locally installed OpenCode or Codex agent over ACP: model selection, inline tool activity and permission requests, saved thread history, remote sessions, per-turn native diff reviews (via the **`Review N change(s)`** status bar button by default, or automatically when `latexComfort.ai.agent.review.autoOpenDiff` is enabled), and fail-closed restore of the files a turn changed.
 - **Agent approvals** — `latexComfort.ai.agent.approvalMode` (and the composer's permissions picker) offers **Ask before edits and commands** (`approval-required`, default), **Ask for risky actions** (`auto`), and **Never ask** (`full-access`). The default mode shows the proposed diff before an edit is written. For OpenCode, run **LaTeX Comfort AI: Configure OpenCode Review** once per workspace so its `edit` permission resolves to `ask`.
-- **Run Agent** — **LaTeX Comfort AI: Run Agent** sends a one-off prompt to a local CLI agent and streams progress to an output channel without opening the panel.
 
 The AI extension was developed with VS Code's built-in AI features (Copilot, chat, and inline suggestions) turned off. It may therefore overlap or conflict with them in places, such as how editor decorations, inline review widgets, or chat-style panels are presented.
 
