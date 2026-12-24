@@ -62,6 +62,7 @@ import {
   resolveReference,
   searchTitleCandidates,
   type ResolvedReference,
+  type ResolverCache,
   type ResolverDeps,
   type TitleCandidate,
 } from "./resolver";
@@ -107,6 +108,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
   private filter: PaperFilter = "all";
   private sort: PaperSort = "author";
   private pendingCandidates = new Map<string, TitleCandidate>();
+  private resolverCache: ResolverCache = new Map();
   private generation = 0;
   private hasLoaded = false;
   private inFlightRefresh: Promise<void> | undefined;
@@ -1418,6 +1420,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       fetch: (input, init) => globalThis.fetch(input, init),
       signal,
       ...(contactEmail ? { contactEmail } : {}),
+      cache: this.resolverCache,
     };
   }
 

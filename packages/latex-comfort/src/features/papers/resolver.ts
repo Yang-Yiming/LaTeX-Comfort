@@ -24,10 +24,22 @@ export type TitleCandidate = {
   venue: string;
 };
 
+export type ResolverCacheEntry = {
+  value: ResolvedReference;
+  expiresAt: number;
+};
+
+export type ResolverCache = Map<string, ResolverCacheEntry>;
+
+export const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
+
 export type ResolverDeps = {
   fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   signal: AbortSignal;
   contactEmail?: string;
+  userAgent?: string;
+  cache?: ResolverCache;
+  now?: () => number;
 };
 
 const DOI_INPUT = /^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)$/i;
@@ -53,10 +65,50 @@ function withMailto(url: string, contactEmail?: string): string {
   return parsed.toString();
 }
 
+function requestHeaders(deps: ResolverDeps): Record<string, string> {
+  const email = deps.contactEmail?.trim();
+  const base = deps.userAgent?.trim() || "LaTeX-Comfort";
+  const userAgent = email && !base.includes(email) ? `${base} (mailto:${email})` : base;
+  return { "User-Agent": userAgent };
+}
+
+function parseRetryAfter(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after")?.trim();
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+  const dateMs = Date.parse(raw);
+  if (!Number.isNaN(dateMs)) {
+    const diff = Math.ceil((dateMs - Date.now()) / 1000);
+    return diff > 0 ? diff : undefined;
+  }
+  return undefined;
+}
+
+function rateLimitError(source: string, retryAfterSeconds?: number): Error {
+  const suffix = retryAfterSeconds ? `Try again in ${retryAfterSeconds}s.` : "Try again later.";
+  return new Error(`${source} rate limit reached. ${suffix}`);
+}
+
 async function checkedText(response: Response, source: string): Promise<string> {
-  if (response.status === 429) throw new Error(`${source} rate limit reached. Try again later.`);
+  if (response.status === 429) throw rateLimitError(source, parseRetryAfter(response));
   if (!response.ok) throw new Error(`${source} returned HTTP ${response.status}.`);
   return response.text();
+}
+
+function getCached(cache: ResolverCache | undefined, key: string, now: number): ResolvedReference | undefined {
+  const entry = cache?.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= now) {
+    cache?.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function setCached(cache: ResolverCache | undefined, key: string, value: ResolvedReference, now: number): void {
+  if (!cache) return;
+  cache.set(key, { value, expiresAt: now + DEFAULT_CACHE_TTL_MS });
 }
 
 function plainAuthors(value: string): string {
@@ -106,16 +158,23 @@ function resolvedFromBibtex(
 export async function resolveDoi(doiInput: string, deps: ResolverDeps): Promise<ResolvedReference> {
   const doi = normalizeDoi(doiInput);
   if (!doi) throw new Error("Enter a valid DOI.");
+  const cacheKey = `doi:${doi.toLowerCase()}`;
+  const now = deps.now?.() ?? Date.now();
+  const cached = getCached(deps.cache, cacheKey, now);
+  if (cached) return cached;
+
   const endpoint = withMailto(
     `https://api.crossref.org/works/${encodeURIComponent(doi)}/transform/application/x-bibtex`,
     deps.contactEmail,
   );
-  const response = await deps.fetch(endpoint, { signal: deps.signal });
+  const response = await deps.fetch(endpoint, { signal: deps.signal, headers: requestHeaders(deps) });
   if (response.status === 404 && /^10\.48550\/arxiv\./i.test(doi)) {
     return resolveArxiv(doi, deps);
   }
   const bibtex = await checkedText(response, "Crossref");
-  return resolvedFromBibtex("doi", bibtex, { doi });
+  const resolved = resolvedFromBibtex("doi", bibtex, { doi });
+  setCached(deps.cache, cacheKey, resolved, now);
+  return resolved;
 }
 
 function escapeGeneratedBibtex(value: string): string {
@@ -138,15 +197,7 @@ function xmlField(entry: string, name: string): string {
   return decodeXml(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(entry)?.[1] ?? "");
 }
 
-export async function resolveArxiv(arxivInput: string, deps: ResolverDeps): Promise<ResolvedReference> {
-  const arxivId = normalizeArxivId(arxivInput);
-  if (!arxivId) throw new Error("Enter a valid arXiv id.");
-  const endpoint = withMailto(
-    `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`,
-    deps.contactEmail,
-  );
-  const response = await deps.fetch(endpoint, { signal: deps.signal });
-  const xml = await checkedText(response, "arXiv");
+function parseArxivAtom(xml: string, arxivId: string): ResolvedReference {
   const entry = /<entry\b[^>]*>([\s\S]*?)<\/entry>/i.exec(xml)?.[1];
   if (!entry) throw new Error("arXiv did not find that paper.");
   const title = xmlField(entry, "title");
@@ -172,6 +223,54 @@ export async function resolveArxiv(arxivInput: string, deps: ResolverDeps): Prom
     "",
   ].join("\n");
   return resolvedFromBibtex("arxiv", bibtex, { arxivId, url: `https://arxiv.org/abs/${arxivId}` });
+}
+
+export async function resolveArxiv(arxivInput: string, deps: ResolverDeps): Promise<ResolvedReference> {
+  const arxivId = normalizeArxivId(arxivInput);
+  if (!arxivId) throw new Error("Enter a valid arXiv id.");
+
+  const cacheKey = `arxiv:${arxivId.toLowerCase()}`;
+  const now = deps.now?.() ?? Date.now();
+  const cached = getCached(deps.cache, cacheKey, now);
+  if (cached) return cached;
+
+  const headers = requestHeaders(deps);
+  const fallbackUrl = `https://arxiv.org/abs/${arxivId}`;
+  const primaryEndpoint = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`;
+  const primaryResponse = await deps.fetch(primaryEndpoint, { signal: deps.signal, headers });
+
+  if (primaryResponse.status !== 429 && primaryResponse.status !== 503) {
+    const xml = await checkedText(primaryResponse, "arXiv");
+    const resolved = parseArxivAtom(xml, arxivId);
+    setCached(deps.cache, cacheKey, resolved, now);
+    return resolved;
+  }
+
+  let retryAfter = parseRetryAfter(primaryResponse);
+  const bibtexFallbacks = [
+    `https://arxiv.org/bibtex/${encodeURIComponent(arxivId)}`,
+    `https://api.datacite.org/dois/application/x-bibtex/${encodeURIComponent(`10.48550/arXiv.${arxivId}`)}`,
+  ];
+
+  for (const endpoint of bibtexFallbacks) {
+    try {
+      const response = await deps.fetch(endpoint, { signal: deps.signal, headers });
+      if (response.status === 429) {
+        retryAfter = parseRetryAfter(response) ?? retryAfter;
+        continue;
+      }
+      if (!response.ok) continue;
+      const bibtex = await response.text();
+      const resolved = resolvedFromBibtex("arxiv", bibtex, { arxivId, url: fallbackUrl });
+      setCached(deps.cache, cacheKey, resolved, now);
+      return resolved;
+    } catch {
+      if (deps.signal.aborted) throw new Error("Request aborted.");
+      // Try next fallback source.
+    }
+  }
+
+  throw rateLimitError("arXiv", retryAfter);
 }
 
 function crossrefAuthors(value: unknown): string {
@@ -205,8 +304,8 @@ export async function searchTitleCandidates(title: string, deps: ResolverDeps): 
     `https://api.crossref.org/works?query.title=${encodeURIComponent(query)}&rows=5`,
     deps.contactEmail,
   );
-  const response = await deps.fetch(endpoint, { signal: deps.signal });
-  if (response.status === 429) throw new Error("Crossref rate limit reached. Try again later.");
+  const response = await deps.fetch(endpoint, { signal: deps.signal, headers: requestHeaders(deps) });
+  if (response.status === 429) throw rateLimitError("Crossref", parseRetryAfter(response));
   if (!response.ok) throw new Error(`Crossref returned HTTP ${response.status}.`);
   let payload: unknown;
   try {
