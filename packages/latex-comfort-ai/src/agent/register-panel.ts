@@ -10,17 +10,18 @@ import {
 import { AgentTurnReview } from "./agent-review";
 import { AgentCheckpointService } from "./checkpoints";
 import { AgentProposalDiff } from "./proposal-diff";
-import { registerOpenCodeReviewCommand } from "./opencode-review";
+import { configureOpenCodeReview } from "./opencode-review";
 import { createInteractiveRuntime } from "./interactive-runtime";
 import { findWorkspaceFiles } from "./file-mentions";
 import { AgentPanelController } from "./panel-controller";
 import { AgentPanelSurface } from "./panel-surface";
 import { AgentThreadStore } from "./thread-store";
 import { containedPathInRoots } from "./workspace-path";
-import type { AgentId, AgentApprovalMode } from "./types";
+import type { AgentId } from "./types";
 import {
   activeFileDirectory,
   authenticateInTerminal,
+  readAgentApprovalMode,
   readAgentSettings,
   workspaceDirectory,
 } from "./vscode-helpers";
@@ -30,19 +31,10 @@ const VISIBLE_MODELS_KEY = "latexComfort.agent.visibleModels";
 
 type StoredVisibleModels = Record<string, string[]>;
 
-function readApprovalMode(): AgentApprovalMode {
-  const value = vscode.workspace
-    .getConfiguration("latexComfort.ai.agent")
-    .get<string>("approvalMode", "approval-required");
-  return value === "full-access" || value === "auto"
-    ? value
-    : "approval-required";
-}
-
 function readReviewAutoOpen(): boolean {
   return vscode.workspace
     .getConfiguration("latexComfort.ai.agent")
-    .get<boolean>("review.autoOpenDiff", false);
+    .get<boolean>("autoOpenDiff", false);
 }
 
 function editorContext(): AgentUiContext | undefined {
@@ -174,9 +166,7 @@ export function registerAgentPanel(
         return;
       }
       case "agentConfigureOpenCodeReview":
-        await vscode.commands.executeCommand(
-          "latexComfort.ai.agent.configureReview",
-        );
+        await configureOpenCodeReview();
         return;
       case "agentAuthenticate":
         await controller.authenticate(message.methodId);
@@ -244,7 +234,7 @@ export function registerAgentPanel(
     authenticateTerminal: (agentId, method) =>
       authenticateInTerminal(agentId, method),
     initialAgentId: initialAgent(context),
-    initialApprovalMode: readApprovalMode(),
+    initialApprovalMode: readAgentApprovalMode(),
     onApprovalModeChanged: async (mode) => {
       await vscode.workspace
         .getConfiguration("latexComfort.ai.agent")
@@ -313,7 +303,7 @@ export function registerAgentPanel(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration("latexComfort.ai.agent")) return;
       if (event.affectsConfiguration("latexComfort.ai.agent.approvalMode")) {
-        controller.syncApprovalMode(readApprovalMode());
+        controller.syncApprovalMode(readAgentApprovalMode());
       }
       void controller.updateSettings(readAgentSettings()).catch(() => undefined);
     }),
@@ -322,7 +312,6 @@ export function registerAgentPanel(
     turnReview,
     proposalDiff,
     reviewStatus,
-    registerOpenCodeReviewCommand(),
     panel,
   ];
 }

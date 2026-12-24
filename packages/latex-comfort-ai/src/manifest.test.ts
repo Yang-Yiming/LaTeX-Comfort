@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+interface ConfigurationSection {
+  title: string;
+  properties: Record<string, unknown>;
+}
+
 interface ExtensionManifest {
   activationEvents?: string[];
   contributes?: {
@@ -8,6 +13,7 @@ interface ExtensionManifest {
     menus?: {
       commandPalette?: Array<{ command: string }>;
     };
+    configuration?: ConfigurationSection[];
   };
 }
 
@@ -37,10 +43,34 @@ describe("AI extension manifests", () => {
       );
       const activation = manifest.activationEvents ?? [];
 
-      expect(contributed).toContain("latexComfort.ai.agent.configureReview");
-      expect(contributed).toContain("latexComfort.ai.configureReviewSurface");
+      expect(contributed).toEqual([
+        "latexComfort.ai.openAgent",
+        "latexComfort.ai.editSelection",
+        "latexComfort.ai.configure",
+      ]);
       expect(palette).toEqual(contributed);
       expect(activation).toEqual(contributed.map((id) => `onCommand:${id}`));
+    },
+  );
+
+  it.each(manifests)(
+    "%s organizes AI settings into Selection Edit, Providers, and Agent sections",
+    (_name, manifest) => {
+      const sections = manifest.contributes?.configuration ?? [];
+      expect(sections.map((section) => section.title)).toEqual([
+        "LaTeX Comfort AI: Selection Edit",
+        "LaTeX Comfort AI: Providers",
+        "LaTeX Comfort AI: Agent",
+      ]);
+      expect(Object.keys(sections[0]?.properties ?? {})).toContain(
+        "latexComfort.ai.edit.provider",
+      );
+      expect(Object.keys(sections[1]?.properties ?? {})).toContain(
+        "latexComfort.ai.providers.deepseek.model",
+      );
+      expect(Object.keys(sections[2]?.properties ?? {})).toContain(
+        "latexComfort.ai.agent.opencode.path",
+      );
     },
   );
 });

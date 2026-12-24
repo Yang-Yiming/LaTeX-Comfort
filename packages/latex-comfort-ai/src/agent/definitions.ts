@@ -22,7 +22,7 @@ export function agentDefinitions(settings: AgentSettings): AgentDefinition[] {
       env: undefined,
       missingCommandMessage:
         `Could not start OpenCode from "${opencode}". Install OpenCode 2 or set ` +
-        "latexComfort.ai.agent.opencodePath.",
+        "latexComfort.ai.agent.opencode.path.",
     },
     {
       id: "codex",
@@ -33,7 +33,7 @@ export function agentDefinitions(settings: AgentSettings): AgentDefinition[] {
       missingCommandMessage:
         `Could not start the Codex ACP bridge from "${codexAcp}". Install it with ` +
         `"npm install -g @agentclientprotocol/codex-acp", or set ` +
-        "latexComfort.ai.agent.codexAcpPath and latexComfort.ai.agent.codexPath.",
+        "latexComfort.ai.agent.codex.acpPath and latexComfort.ai.agent.codex.path.",
     },
   ];
 }

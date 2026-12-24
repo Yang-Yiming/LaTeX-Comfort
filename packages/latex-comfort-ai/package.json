@@ -18,9 +18,7 @@
   "activationEvents": [
     "onCommand:latexComfort.ai.openAgent",
     "onCommand:latexComfort.ai.editSelection",
-    "onCommand:latexComfort.ai.configureProvider",
-    "onCommand:latexComfort.ai.configureReviewSurface",
-    "onCommand:latexComfort.ai.agent.configureReview"
+    "onCommand:latexComfort.ai.configure"
   ],
   "scripts": {
     "build": "node esbuild.mjs",
@@ -66,18 +64,8 @@
         "category": "LaTeX Comfort AI"
       },
       {
-        "command": "latexComfort.ai.configureProvider",
-        "title": "Configure Provider",
-        "category": "LaTeX Comfort AI"
-      },
-      {
-        "command": "latexComfort.ai.configureReviewSurface",
-        "title": "Configure Review Surface",
-        "category": "LaTeX Comfort AI"
-      },
-      {
-        "command": "latexComfort.ai.agent.configureReview",
-        "title": "Configure OpenCode Review",
+        "command": "latexComfort.ai.configure",
+        "title": "Configure AI",
         "category": "LaTeX Comfort AI"
       }
     ],
@@ -97,13 +85,7 @@
           "command": "latexComfort.ai.editSelection"
         },
         {
-          "command": "latexComfort.ai.configureProvider"
-        },
-        {
-          "command": "latexComfort.ai.configureReviewSurface"
-        },
-        {
-          "command": "latexComfort.ai.agent.configureReview"
+          "command": "latexComfort.ai.configure"
         }
       ]
     },
@@ -115,118 +97,167 @@
         "when": "editorHasSelection && !editorReadonly && editorTextFocus"
       }
     ],
-    "configuration": {
-      "title": "LaTeX Comfort AI",
-      "properties": {
-        "latexComfort.ai.provider": {
-          "type": "string",
-          "enum": [
-            "vscode-lm",
-            "openai-compatible",
-            "deepseek",
-            "opencode-go"
-          ],
-          "default": "vscode-lm",
-          "description": "Provider used for selection edits."
-        },
-        "latexComfort.ai.baseUrl": {
-          "type": "string",
-          "default": "https://api.openai.com/v1",
-          "description": "OpenAI-compatible base URL, without /chat/completions."
-        },
-        "latexComfort.ai.model": {
-          "type": "string",
-          "default": "",
-          "description": "Model name. Provider presets use their own defaults when empty. For vscode-lm this can be a model id or family."
-        },
-        "latexComfort.ai.maxChars": {
-          "type": "number",
-          "default": 12000,
-          "minimum": 1,
-          "description": "Maximum selected characters for one AI edit."
-        },
-        "latexComfort.ai.temperature": {
-          "type": "number",
-          "default": 0.2,
-          "minimum": 0,
-          "maximum": 2,
-          "description": "Sampling temperature for OpenAI-compatible providers."
-        },
-        "latexComfort.ai.contextLines": {
-          "type": "number",
-          "default": 20,
-          "minimum": 0,
-          "maximum": 200,
-          "description": "Number of read-only lines before and after the selection sent to the AI for reference. Set to 0 to disable surrounding context."
-        },
-        "latexComfort.ai.protectCustomMacros": {
-          "type": "boolean",
-          "default": true,
-          "description": "Extract custom LaTeX macro definitions (\\newcommand, \\DeclareMathOperator, \\def, etc.) from the active document or open preamble files to preserve them in prompts and LaTeX guardrails."
-        },
-        "latexComfort.ai.review.presentation": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "inline",
-            "sidePanel"
-          ],
-          "default": "auto",
-          "order": 10,
-          "enumDescriptions": [
-            "Choose automatically: inline for short selections and the side panel for long reviews.",
-            "Stable decoration + CodeLens review directly in the editor.",
-            "Show the full review card beside the editor. Best for long selections."
-          ],
-          "markdownDescription": "Where to review AI edits. Run **LaTeX Comfort AI: Configure Review Surface** from the Command Palette for a guided picker.\n\n`auto` keeps short selections inline and opens long reviews beside the editor."
-        },
-        "latexComfort.ai.agent.opencodePath": {
-          "type": "string",
-          "default": "opencode",
-          "description": "OpenCode executable used for ACP agent runs. OpenCode 2 exposes the same `opencode acp` command."
-        },
-        "latexComfort.ai.agent.codexAcpPath": {
-          "type": "string",
-          "default": "codex-acp",
-          "description": "Codex ACP bridge executable. Install it with `npm install -g @agentclientprotocol/codex-acp` if it is not on PATH."
-        },
-        "latexComfort.ai.agent.codexPath": {
-          "type": "string",
-          "default": "codex",
-          "description": "Codex CLI executable passed to the ACP bridge through CODEX_PATH."
-        },
-        "latexComfort.ai.agent.opencodeModel": {
-          "type": "string",
-          "default": "",
-          "description": "Preferred OpenCode model value. Leave empty to choose from the ACP model list on each run."
-        },
-        "latexComfort.ai.agent.codexModel": {
-          "type": "string",
-          "default": "",
-          "description": "Preferred Codex model value. Leave empty to choose from the ACP model list on each run."
-        },
-        "latexComfort.ai.agent.approvalMode": {
-          "type": "string",
-          "enum": [
-            "full-access",
-            "auto",
-            "approval-required"
-          ],
-          "default": "approval-required",
-          "order": 20,
-          "enumDescriptions": [
-            "Never show tool permission prompts. The agent applies its changes without asking.",
-            "Auto-approve routine edits inside the workspace, but ask before shell commands, deletes, network access, and edits outside the workspace.",
-            "Ask before every file edit and command, showing the proposed change before it is applied."
-          ],
-          "markdownDescription": "How the agent asks for permission before acting.\n\n`approval-required` is recommended for LaTeX writing: every edit shows its diff before the file changes.\n\nOpenCode only sends these requests when its own `permissions` rules resolve to `ask`; run **LaTeX Comfort AI: Configure OpenCode Review** if edits are applied without a prompt."
-        },
-        "latexComfort.ai.agent.review.autoOpenDiff": {
-          "type": "boolean",
-          "default": false,
-          "description": "Open the turn's combined diff automatically when the agent finishes. When off, a Review changes button appears in the status bar and the history menu still opens diffs."
+    "configuration": [
+      {
+        "title": "LaTeX Comfort AI: Selection Edit",
+        "properties": {
+          "latexComfort.ai.edit.provider": {
+            "type": "string",
+            "enum": [
+              "vscode-lm",
+              "deepseek",
+              "opencode-go",
+              "openai-compatible"
+            ],
+            "default": "vscode-lm",
+            "order": 10,
+            "enumDescriptions": [
+              "Use language models exposed by installed VS Code chat providers.",
+              "Official DeepSeek API.",
+              "Hosted OpenCode Go API subscription.",
+              "Any OpenAI-compatible API endpoint (OpenAI, Ollama, LM Studio, etc.)."
+            ],
+            "description": "Provider used for selection edits."
+          },
+          "latexComfort.ai.edit.reviewSurface": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "inline",
+              "sidePanel"
+            ],
+            "default": "auto",
+            "order": 20,
+            "enumDescriptions": [
+              "Choose automatically: inline for short selections and the side panel for long reviews.",
+              "Stable decoration + CodeLens review directly in the editor.",
+              "Show the full review card beside the editor. Best for long selections."
+            ],
+            "markdownDescription": "Where to review selection edits. Run **LaTeX Comfort AI: Configure AI** from the Command Palette for a guided picker.\n\n`auto` keeps short selections inline and opens long reviews beside the editor."
+          },
+          "latexComfort.ai.edit.maxChars": {
+            "type": "number",
+            "default": 12000,
+            "minimum": 1,
+            "order": 30,
+            "description": "Maximum selected characters for one AI edit."
+          },
+          "latexComfort.ai.edit.temperature": {
+            "type": "number",
+            "default": 0.2,
+            "minimum": 0,
+            "maximum": 2,
+            "order": 40,
+            "description": "Sampling temperature for OpenAI-compatible providers."
+          },
+          "latexComfort.ai.edit.contextLines": {
+            "type": "number",
+            "default": 20,
+            "minimum": 0,
+            "maximum": 200,
+            "order": 50,
+            "description": "Number of read-only lines before and after the selection sent to the AI for reference. Set to 0 to disable surrounding context."
+          },
+          "latexComfort.ai.edit.protectCustomMacros": {
+            "type": "boolean",
+            "default": true,
+            "order": 60,
+            "description": "Extract custom LaTeX macro definitions (\\newcommand, \\DeclareMathOperator, \\def, etc.) from the active document or open preamble files to preserve them in prompts and LaTeX guardrails."
+          }
+        }
+      },
+      {
+        "title": "LaTeX Comfort AI: Providers",
+        "properties": {
+          "latexComfort.ai.providers.vscodeLm.model": {
+            "type": "string",
+            "default": "",
+            "order": 10,
+            "description": "VS Code language model id or family. Leave empty to use the first available model."
+          },
+          "latexComfort.ai.providers.deepseek.model": {
+            "type": "string",
+            "default": "deepseek-flash",
+            "order": 20,
+            "description": "Model name for the DeepSeek API."
+          },
+          "latexComfort.ai.providers.opencodeGo.model": {
+            "type": "string",
+            "default": "deepseek-v4.1-flash",
+            "order": 30,
+            "description": "Model name for the hosted OpenCode Go API."
+          },
+          "latexComfort.ai.providers.openaiCompatible.baseUrl": {
+            "type": "string",
+            "default": "https://api.openai.com/v1",
+            "order": 40,
+            "description": "OpenAI-compatible base URL, without /chat/completions."
+          },
+          "latexComfort.ai.providers.openaiCompatible.model": {
+            "type": "string",
+            "default": "",
+            "order": 50,
+            "description": "Model name for the OpenAI-compatible endpoint (for example qwen2.5-coder or gpt-4.1-mini)."
+          }
+        }
+      },
+      {
+        "title": "LaTeX Comfort AI: Agent",
+        "properties": {
+          "latexComfort.ai.agent.approvalMode": {
+            "type": "string",
+            "enum": [
+              "full-access",
+              "auto",
+              "approval-required"
+            ],
+            "default": "approval-required",
+            "order": 10,
+            "enumDescriptions": [
+              "Never show tool permission prompts. The agent applies its changes without asking.",
+              "Auto-approve routine edits inside the workspace, but ask before shell commands, deletes, network access, and edits outside the workspace.",
+              "Ask before every file edit and command, showing the proposed change before it is applied."
+            ],
+            "markdownDescription": "How the agent asks for permission before acting.\n\n`approval-required` is recommended for LaTeX writing: every edit shows its diff before the file changes.\n\nOpenCode only sends these requests when its own `permissions` rules resolve to `ask`; run **LaTeX Comfort AI: Configure AI → Configure OpenCode Review** if edits are applied without a prompt."
+          },
+          "latexComfort.ai.agent.autoOpenDiff": {
+            "type": "boolean",
+            "default": false,
+            "order": 20,
+            "description": "Open the turn's combined diff automatically when the agent finishes. When off, a Review changes button appears in the status bar and the history menu still opens diffs."
+          },
+          "latexComfort.ai.agent.opencode.path": {
+            "type": "string",
+            "default": "opencode",
+            "order": 30,
+            "description": "OpenCode executable used for ACP agent runs. OpenCode 2 exposes the same `opencode acp` command."
+          },
+          "latexComfort.ai.agent.opencode.model": {
+            "type": "string",
+            "default": "",
+            "order": 40,
+            "description": "Preferred OpenCode model value. Leave empty to choose from the ACP model list."
+          },
+          "latexComfort.ai.agent.codex.acpPath": {
+            "type": "string",
+            "default": "codex-acp",
+            "order": 50,
+            "description": "Codex ACP bridge executable. Install it with `npm install -g @agentclientprotocol/codex-acp` if it is not on PATH."
+          },
+          "latexComfort.ai.agent.codex.path": {
+            "type": "string",
+            "default": "codex",
+            "order": 60,
+            "description": "Codex CLI executable passed to the ACP bridge through CODEX_PATH."
+          },
+          "latexComfort.ai.agent.codex.model": {
+            "type": "string",
+            "default": "",
+            "order": 70,
+            "description": "Preferred Codex model value. Leave empty to choose from the ACP model list."
+          }
         }
       }
-    }
+    ]
   }
 }

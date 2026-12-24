@@ -46,6 +46,7 @@ vi.mock("vscode", () => ({
 import {
   activeFileDirectory,
   authenticateInTerminal,
+  readAgentApprovalMode,
   readAgentSettings,
   workspaceDirectory,
 } from "./vscode-helpers";
@@ -68,11 +69,11 @@ describe("vscode-helpers", () => {
       codexModel: "",
     });
 
-    vscodeState.configValues.set("opencodePath", "/usr/local/bin/opencode");
-    vscodeState.configValues.set("codexAcpPath", "/opt/codex-acp");
-    vscodeState.configValues.set("codexPath", "/opt/codex");
-    vscodeState.configValues.set("opencodeModel", "anthropic/claude-sonnet");
-    vscodeState.configValues.set("codexModel", "openai/gpt-5");
+    vscodeState.configValues.set("opencode.path", "/usr/local/bin/opencode");
+    vscodeState.configValues.set("codex.acpPath", "/opt/codex-acp");
+    vscodeState.configValues.set("codex.path", "/opt/codex");
+    vscodeState.configValues.set("opencode.model", "anthropic/claude-sonnet");
+    vscodeState.configValues.set("codex.model", "openai/gpt-5");
 
     expect(readAgentSettings()).toEqual({
       opencodePath: "/usr/local/bin/opencode",
@@ -81,6 +82,12 @@ describe("vscode-helpers", () => {
       opencodeModel: "anthropic/claude-sonnet",
       codexModel: "openai/gpt-5",
     });
+
+    expect(readAgentApprovalMode()).toBe("approval-required");
+    vscodeState.configValues.set("approvalMode", "auto");
+    expect(readAgentApprovalMode()).toBe("auto");
+    vscodeState.configValues.set("approvalMode", "invalid");
+    expect(readAgentApprovalMode()).toBe("approval-required");
   });
 
   it("returns the first local file workspace directory and active file directory", () => {
@@ -155,7 +162,7 @@ describe("vscode-helpers", () => {
     const show = vi.fn();
     const createdTerminal = { show };
     vscodeState.createTerminal.mockReturnValue(createdTerminal);
-    vscodeState.configValues.set("opencodePath", "/custom/opencode");
+    vscodeState.configValues.set("opencode.path", "/custom/opencode");
 
     const pending = authenticateInTerminal("opencode", {
       id: "login",

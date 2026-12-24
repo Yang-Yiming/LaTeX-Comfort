@@ -14,7 +14,7 @@ The experimental extension adds:
 Stable extension:
 
 ```json
-"latexComfort.ai.review.presentation": "auto"
+"latexComfort.ai.edit.reviewSurface": "auto"
 ```
 
 Values: `auto`, `sidePanel`, `inline`.
@@ -23,7 +23,7 @@ Experimental extension adds `editorInset`.
 
 `auto` uses the experimental inset when available, falls back to native inline without Proposed API support, and opens the side panel for selections longer than 20 lines or 1,600 characters.
 
-The same value is editable in VS Code Settings under **LaTeX Comfort AI → Review: Presentation**. For a guided picker, run **LaTeX Comfort AI: Configure Review Surface** from the Command Palette. The picker writes the global user setting.
+The same value is editable in VS Code Settings under **LaTeX Comfort AI: Selection Edit → Review Surface**. For a guided picker, run **LaTeX Comfort AI: Configure AI → Edit Review Surface** from the Command Palette. The picker writes the global user setting.
 
 ## Stable build
 

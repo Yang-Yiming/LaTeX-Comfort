@@ -1,17 +1,31 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { getAgentDefinition } from "./definitions";
-import type { AgentAuthMethod, AgentId, AgentSettings } from "./types";
+import type {
+  AgentApprovalMode,
+  AgentAuthMethod,
+  AgentId,
+  AgentSettings,
+} from "./types";
 
 export function readAgentSettings(): AgentSettings {
   const config = vscode.workspace.getConfiguration("latexComfort.ai.agent");
   return {
-    opencodePath: config.get("opencodePath", "opencode"),
-    codexAcpPath: config.get("codexAcpPath", "codex-acp"),
-    codexPath: config.get("codexPath", "codex"),
-    opencodeModel: config.get("opencodeModel", ""),
-    codexModel: config.get("codexModel", ""),
+    opencodePath: config.get("opencode.path", "opencode"),
+    codexAcpPath: config.get("codex.acpPath", "codex-acp"),
+    codexPath: config.get("codex.path", "codex"),
+    opencodeModel: config.get("opencode.model", ""),
+    codexModel: config.get("codex.model", ""),
   };
+}
+
+export function readAgentApprovalMode(): AgentApprovalMode {
+  const value = vscode.workspace
+    .getConfiguration("latexComfort.ai.agent")
+    .get<string>("approvalMode", "approval-required");
+  return value === "full-access" || value === "auto"
+    ? value
+    : "approval-required";
 }
 
 export function workspaceDirectory(): string | undefined {

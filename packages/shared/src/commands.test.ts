@@ -12,9 +12,7 @@ import {
 describe("shared contracts", () => {
   it("keeps command ids stable and namespaced", () => {
     expect(COMMANDS.editSelection).toBe("latexComfort.ai.editSelection");
-    expect(COMMANDS.configureProvider).toBe(
-      "latexComfort.ai.configureProvider",
-    );
+    expect(COMMANDS.configure).toBe("latexComfort.ai.configure");
     expect(COMMANDS.openAgent).toBe("latexComfort.ai.openAgent");
     expect(Object.values(COMMANDS).every((id) => id.startsWith("latexComfort.ai."))).toBe(
       true,

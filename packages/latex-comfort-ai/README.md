@@ -8,25 +8,26 @@ local word-level diff before applying it. The document is not modified until
 you accept. Edge whitespace from the selection is preserved automatically, and
 **LaTeX protection guardrails** hold hunks touching math, citations,
 labels/refs, environments, comments, or custom LaTeX macros (controlled by
-`latexComfort.ai.protectCustomMacros`, default `true`) unchecked for explicit
+`latexComfort.ai.edit.protectCustomMacros`, default `true`) unchecked for explicit
 opt-in during Proofread, Polish, and Tighten. Surrounding read-only context
-lines sent to the model are configured via `latexComfort.ai.contextLines`
+lines sent to the model are configured via `latexComfort.ai.edit.contextLines`
 (default `20`; `0` disables).
 
-Configure a provider with **LaTeX Comfort AI: Configure Provider**:
+Run **LaTeX Comfort AI: Configure AI** to configure providers, review surfaces,
+agent approval mode, and OpenCode review rules from one place:
 
-- **VS Code Language Model** (`vscode-lm`) — uses models exposed by installed VS Code chat providers.
-- **DeepSeek** (`deepseek`) — official DeepSeek API (default model `deepseek-flash`).
-- **OpenCode Go** (`opencode-go`) — OpenCode subscription endpoint (default model `deepseek-v4.1-flash`).
-- **OpenAI-compatible API** (`openai-compatible`) — OpenAI, Ollama, LM Studio, or another compatible endpoint.
+- **VS Code Language Model** (`vscode-lm`) — uses models exposed by installed VS Code chat providers (`latexComfort.ai.providers.vscodeLm.model`).
+- **DeepSeek** (`deepseek`) — official DeepSeek API (`latexComfort.ai.providers.deepseek.model`, default `deepseek-flash`).
+- **OpenCode Go** (`opencode-go`) — hosted OpenCode Go subscription endpoint (`latexComfort.ai.providers.opencodeGo.model`, default `deepseek-v4.1-flash`).
+- **OpenAI-compatible API** (`openai-compatible`) — OpenAI, Ollama, LM Studio, or another compatible endpoint (`latexComfort.ai.providers.openaiCompatible.*`).
 
 API keys are stored in VS Code SecretStorage.
 
-**LaTeX Comfort AI: Configure Review Surface** (`latexComfort.ai.review.presentation`)
-switches the selection diff in the stable extension between `auto`, `inline`
-(native decorations + CodeLens), and `sidePanel` (review card beside the
-editor). The Proposed `editorInset` surface is available in the separate
-`latex-comfort-ai-experimental` build.
+`latexComfort.ai.edit.reviewSurface` (or **LaTeX Comfort AI: Configure AI →
+Edit Review Surface**) switches the selection diff in the stable extension
+between `auto`, `inline` (native decorations + CodeLens), and `sidePanel`
+(review card beside the editor). The Proposed `editorInset` surface is
+available in the separate `latex-comfort-ai-experimental` build.
 
 This extension requires the **LaTeX Comfort** core extension.
 
@@ -51,9 +52,9 @@ Permission prompts are controlled by `latexComfort.ai.agent.approvalMode`
 - `auto` (**Ask for risky actions**) — auto-approves routine workspace edits, but asks before shell commands, deletes, network access, and edits outside the workspace.
 - `full-access` (**Never ask**) — never shows tool permission prompts.
 
-For OpenCode, run **LaTeX Comfort AI: Configure OpenCode Review** once per
-workspace so its `edit` permission resolves to `ask` and edits trigger a review
-prompt.
+For OpenCode, run **LaTeX Comfort AI: Configure AI → Configure OpenCode Review**
+once per workspace so its `edit` permission resolves to `ask` and edits trigger
+a review prompt.
 
 Saved threads are stored locally and can be reopened from the history button.
 Each completed turn records the text files it changed. Open **History → Changes**
@@ -66,10 +67,10 @@ Each turn can open all of its file diffs or restore the files it changed. Restor
 is fail-closed: a file modified after the agent turn is skipped rather than
 overwritten.
 
-By default (`latexComfort.ai.agent.review.autoOpenDiff` is `false`), when a turn
+By default (`latexComfort.ai.agent.autoOpenDiff` is `false`), when a turn
 changes files, a **`Review N change(s)`** button appears in the status bar (and
 **History → Changes** also opens diffs). Set
-`latexComfort.ai.agent.review.autoOpenDiff` to `true` to open turn diffs
+`latexComfort.ai.agent.autoOpenDiff` to `true` to open turn diffs
 automatically when the agent finishes.
 
 Agent review opens VS Code's native diff editor (`vscode.diff`), comparing the
@@ -84,4 +85,5 @@ as agent changes.
 
 The panel uses your locally installed and authenticated CLI agents. OpenCode is
 started with `opencode acp`; Codex uses `codex-acp` and the configured Codex
-CLI. Paths and default models are available under `latexComfort.ai.agent`.
+CLI. Paths and default models are available under `latexComfort.ai.agent.opencode.*`
+and `latexComfort.ai.agent.codex.*`.

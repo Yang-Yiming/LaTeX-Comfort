@@ -20,17 +20,18 @@ import {
   type ReviewPresentationSetting,
 } from "../review/presentation";
 
-const SECTION = "latexComfort.ai";
+const EDIT_SECTION = "latexComfort.ai.edit";
+const PROVIDERS_SECTION = "latexComfort.ai.providers";
 
 export function readReviewPresentation(): ReviewPresentationSetting {
-  const config = vscode.workspace.getConfiguration(SECTION);
+  const config = vscode.workspace.getConfiguration(EDIT_SECTION);
   return normalizeReviewPresentation(
-    config.get<string>("review.presentation", "auto"),
+    config.get<string>("reviewSurface", "auto"),
   );
 }
 
 export function readEditContextSettings(): EditContextSettings {
-  const config = vscode.workspace.getConfiguration(SECTION);
+  const config = vscode.workspace.getConfiguration(EDIT_SECTION);
   return resolveEditContextSettings({
     contextLines: config.get<number>(
       "contextLines",
@@ -43,9 +44,23 @@ export function readEditContextSettings(): EditContextSettings {
   });
 }
 
+function providerModelKey(provider: ProviderSettings["provider"]): string {
+  switch (provider) {
+    case "vscode-lm":
+      return "vscodeLm.model";
+    case "deepseek":
+      return "deepseek.model";
+    case "opencode-go":
+      return "opencodeGo.model";
+    case "openai-compatible":
+      return "openaiCompatible.model";
+  }
+}
+
 export function readProviderSettings(): ProviderSettings {
-  const config = vscode.workspace.getConfiguration(SECTION);
-  const providerValue = config.get<string>(
+  const editConfig = vscode.workspace.getConfiguration(EDIT_SECTION);
+  const providersConfig = vscode.workspace.getConfiguration(PROVIDERS_SECTION);
+  const providerValue = editConfig.get<string>(
     "provider",
     DEFAULT_PROVIDER_SETTINGS.provider,
   );
@@ -53,22 +68,26 @@ export function readProviderSettings(): ProviderSettings {
     ? (providerValue as ProviderSettings["provider"])
     : DEFAULT_PROVIDER_SETTINGS.provider;
   const preset = getProviderPreset(provider);
-  const configuredModel = config.get<string>(
-    "model",
-    DEFAULT_PROVIDER_SETTINGS.model,
+  const configuredModel = providersConfig.get<string>(
+    providerModelKey(provider),
+    preset?.defaultModel ?? DEFAULT_PROVIDER_SETTINGS.model,
   );
+  const baseUrl =
+    provider === "openai-compatible"
+      ? providersConfig.get<string>(
+          "openaiCompatible.baseUrl",
+          DEFAULT_PROVIDER_SETTINGS.baseUrl,
+        )
+      : (preset?.baseUrl ?? DEFAULT_PROVIDER_SETTINGS.baseUrl);
   return {
     provider,
-    baseUrl: config.get<string>(
-      "baseUrl",
-      preset?.baseUrl ?? DEFAULT_PROVIDER_SETTINGS.baseUrl,
-    ),
+    baseUrl,
     model: configuredModel.trim() || preset?.defaultModel || "",
-    maxChars: config.get<number>(
+    maxChars: editConfig.get<number>(
       "maxChars",
       DEFAULT_PROVIDER_SETTINGS.maxChars,
     ),
-    temperature: config.get<number>(
+    temperature: editConfig.get<number>(
       "temperature",
       DEFAULT_PROVIDER_SETTINGS.temperature,
     ),
@@ -140,7 +159,8 @@ export async function configureProvider(
   );
   if (!picked) return;
 
-  const config = vscode.workspace.getConfiguration(SECTION);
+  const editConfig = vscode.workspace.getConfiguration(EDIT_SECTION);
+  const providersConfig = vscode.workspace.getConfiguration(PROVIDERS_SECTION);
 
   if (picked.value === "vscode-lm") {
     try {
@@ -166,7 +186,13 @@ export async function configureProvider(
             ignoreFocusOut: true,
           },
         );
-        if (model) await config.update("model", model.id, vscode.ConfigurationTarget.Global);
+        if (model) {
+          await providersConfig.update(
+            "vscodeLm.model",
+            model.id,
+            vscode.ConfigurationTarget.Global,
+          );
+        }
       }
     } catch {
       // The provider can still be selected; the first request will report the
@@ -175,7 +201,7 @@ export async function configureProvider(
     vscode.window.showInformationMessage(
       "LaTeX Comfort AI will use models exposed by VS Code.",
     );
-    await config.update("provider", picked.value, vscode.ConfigurationTarget.Global);
+    await editConfig.update("provider", picked.value, vscode.ConfigurationTarget.Global);
     return;
   }
 
@@ -203,21 +229,28 @@ export async function configureProvider(
     if (apiKey.trim()) {
       await storeProviderApiKey(context.secrets, picked.value, apiKey);
     }
-    await Promise.all([
-      config.update("provider", picked.value, vscode.ConfigurationTarget.Global),
-      config.update("baseUrl", preset.baseUrl, vscode.ConfigurationTarget.Global),
-      config.update("model", preset.defaultModel, vscode.ConfigurationTarget.Global),
-    ]);
+    const modelKey = providerModelKey(picked.value);
+    const currentModel = providersConfig.get<string>(modelKey, "").trim();
+    await editConfig.update("provider", picked.value, vscode.ConfigurationTarget.Global);
+    const activeModel = currentModel || preset.defaultModel;
     vscode.window.showInformationMessage(
-      `LaTeX Comfort AI is configured for ${preset.label} (${preset.displayModel ?? preset.defaultModel}).`,
+      `LaTeX Comfort AI is configured for ${preset.label} (${activeModel === preset.defaultModel ? (preset.displayModel ?? activeModel) : activeModel}).`,
     );
     return;
   }
 
+  const currentOpenAiBaseUrl = providersConfig.get<string>(
+    "openaiCompatible.baseUrl",
+    DEFAULT_PROVIDER_SETTINGS.baseUrl,
+  );
+  const currentOpenAiModel = providersConfig.get<string>(
+    "openaiCompatible.model",
+    "",
+  );
   const baseUrl = await vscode.window.showInputBox({
     title: "LaTeX Comfort AI: Base URL",
     prompt: "OpenAI-compatible base URL",
-    value: current.baseUrl,
+    value: currentOpenAiBaseUrl,
     ignoreFocusOut: true,
     validateInput: (value) =>
       value.trim() ? undefined : "A base URL is required.",
@@ -227,7 +260,7 @@ export async function configureProvider(
   const model = await vscode.window.showInputBox({
     title: "LaTeX Comfort AI: Model",
     prompt: "Model name, for example qwen2.5-coder or gpt-4.1-mini",
-    value: current.model,
+    value: currentOpenAiModel,
     ignoreFocusOut: true,
     validateInput: (value) =>
       value.trim() ? undefined : "A model name is required.",
@@ -243,9 +276,17 @@ export async function configureProvider(
   if (apiKey === undefined) return;
 
   await Promise.all([
-    config.update("provider", picked.value, vscode.ConfigurationTarget.Global),
-    config.update("baseUrl", baseUrl.trim(), vscode.ConfigurationTarget.Global),
-    config.update("model", model.trim(), vscode.ConfigurationTarget.Global),
+    editConfig.update("provider", picked.value, vscode.ConfigurationTarget.Global),
+    providersConfig.update(
+      "openaiCompatible.baseUrl",
+      baseUrl.trim(),
+      vscode.ConfigurationTarget.Global,
+    ),
+    providersConfig.update(
+      "openaiCompatible.model",
+      model.trim(),
+      vscode.ConfigurationTarget.Global,
+    ),
   ]);
   if (apiKey.trim()) {
     await storeProviderApiKey(context.secrets, picked.value, apiKey);

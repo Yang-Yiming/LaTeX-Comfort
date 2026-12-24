@@ -6,11 +6,15 @@ import {
   type SelectionContext,
 } from "@latex-comfort/shared";
 import { getCoreApi } from "./core-api";
+import { configureOpenCodeReview } from "./agent/opencode-review";
+import { readAgentApprovalMode } from "./agent/vscode-helpers";
+import type { AgentApprovalMode } from "./agent/types";
 import {
   extractCustomMacrosFromSources,
   hasDocumentClass,
   isLatexLanguageId,
 } from "./diff/latex-guard";
+import { getProviderPreset } from "./model/presets";
 import {
   readEditContextSettings,
   readProviderSettings,
@@ -250,12 +254,137 @@ export async function configureReviewSurface(
     },
   );
   if (!picked) return;
-  const config = vscode.workspace.getConfiguration("latexComfort.ai");
+  const config = vscode.workspace.getConfiguration("latexComfort.ai.edit");
   await config.update(
-    "review.presentation",
+    "reviewSurface",
     picked.value satisfies ReviewPresentationSetting,
     vscode.ConfigurationTarget.Global,
   );
+}
+
+const APPROVAL_MODE_OPTIONS: ReadonlyArray<{
+  value: AgentApprovalMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "approval-required",
+    label: "Ask before edits and commands",
+    description: "Recommended for LaTeX writing · shows diff before writing",
+  },
+  {
+    value: "auto",
+    label: "Ask for risky actions",
+    description: "Auto-approve routine workspace edits; ask before commands or deletes",
+  },
+  {
+    value: "full-access",
+    label: "Never ask",
+    description: "Apply edits and commands without permission prompts",
+  },
+];
+
+async function configureAgentApprovalMode(): Promise<void> {
+  const current = readAgentApprovalMode();
+  const currentOption = APPROVAL_MODE_OPTIONS.find((item) => item.value === current);
+  const picked = await vscode.window.showQuickPick(
+    APPROVAL_MODE_OPTIONS.map((item) => ({
+      label: item.label,
+      description: item.description,
+      value: item.value,
+      picked: item.value === current,
+    })),
+    {
+      title: "LaTeX Comfort AI: Agent Approval Mode",
+      placeHolder: `Current: ${currentOption?.label ?? current}`,
+      ignoreFocusOut: true,
+    },
+  );
+  if (!picked) return;
+  await vscode.workspace
+    .getConfiguration("latexComfort.ai.agent")
+    .update("approvalMode", picked.value, vscode.ConfigurationTarget.Global);
+}
+
+export async function configureAi(
+  context: vscode.ExtensionContext,
+  supportsEditorInset: boolean,
+): Promise<void> {
+  const providerSettings = readProviderSettings();
+  const preset = getProviderPreset(providerSettings.provider);
+  const providerLabel = preset?.label ?? "VS Code Language Model";
+  const providerDetail = providerSettings.model
+    ? `${providerLabel} · ${providerSettings.model}`
+    : providerLabel;
+  const reviewSurface = readReviewPresentation();
+  const approvalMode = readAgentApprovalMode();
+  const approvalLabel =
+    APPROVAL_MODE_OPTIONS.find((item) => item.value === approvalMode)?.label ??
+    approvalMode;
+
+  const picked = await vscode.window.showQuickPick(
+    [
+      {
+        label: "Selection Edit Provider",
+        description: providerDetail,
+        detail: "Choose the AI provider, model, and API key for Edit Selection",
+        action: "provider" as const,
+      },
+      {
+        label: "Edit Review Surface",
+        description: reviewSurface,
+        detail: "Choose where selection edit diffs are reviewed",
+        action: "reviewSurface" as const,
+      },
+      {
+        label: "Agent Approval Mode",
+        description: approvalLabel,
+        detail: "Control when the ACP Agent asks for permission before acting",
+        action: "approvalMode" as const,
+      },
+      {
+        label: "Configure OpenCode Review",
+        description: ".opencode/opencode.json",
+        detail: "Enable per-edit approval prompts for OpenCode in this workspace",
+        action: "opencodeReview" as const,
+      },
+      {
+        label: "Open All AI Settings",
+        description: "latexComfort.ai",
+        detail: "Edit selection, provider, and agent settings in VS Code Settings",
+        action: "openSettings" as const,
+      },
+    ],
+    {
+      title: "LaTeX Comfort AI: Configure AI",
+      placeHolder: "Choose what to configure",
+      ignoreFocusOut: true,
+    },
+  );
+  if (!picked) return;
+
+  switch (picked.action) {
+    case "provider": {
+      const { configureProvider } = await import("./model/vscode-settings");
+      await configureProvider(context);
+      return;
+    }
+    case "reviewSurface":
+      await configureReviewSurface(supportsEditorInset);
+      return;
+    case "approvalMode":
+      await configureAgentApprovalMode();
+      return;
+    case "opencodeReview":
+      await configureOpenCodeReview();
+      return;
+    case "openSettings":
+      await vscode.commands.executeCommand(
+        "workbench.action.openSettings",
+        "latexComfort.ai",
+      );
+      return;
+  }
 }
 
 export function registerCommands(
@@ -269,13 +398,8 @@ export function registerCommands(
         void vscode.window.showErrorMessage(messageOf(error));
       }),
     ),
-    vscode.commands.registerCommand(COMMANDS.configureProvider, () =>
-      import("./model/vscode-settings").then(({ configureProvider }) =>
-        configureProvider(context),
-      ),
-    ),
-    vscode.commands.registerCommand(COMMANDS.configureReviewSurface, () =>
-      configureReviewSurface(options.supportsEditorInset).catch(
+    vscode.commands.registerCommand(COMMANDS.configure, () =>
+      configureAi(context, options.supportsEditorInset).catch(
         (error: unknown) => {
           void vscode.window.showErrorMessage(messageOf(error));
         },

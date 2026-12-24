@@ -121,7 +121,7 @@ async function handleAction(
       controller.reject();
       return;
     case "configureProvider":
-      await vscode.commands.executeCommand(COMMANDS.configureProvider);
+      await vscode.commands.executeCommand(COMMANDS.configure);
       return;
   }
 }

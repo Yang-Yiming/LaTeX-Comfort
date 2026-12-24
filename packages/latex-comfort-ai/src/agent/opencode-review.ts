@@ -3,9 +3,6 @@ import * as vscode from "vscode";
 import { EDIT_ASK_RULE, insertEditAskRule } from "./opencode-config";
 import { activeFileDirectory, workspaceDirectory } from "./vscode-helpers";
 
-export const CONFIGURE_OPENCODE_REVIEW_COMMAND =
-  "latexComfort.ai.agent.configureReview";
-
 const CANDIDATES = [
   ".opencode/opencode.json",
   ".opencode/opencode.jsonc",
@@ -22,7 +19,7 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
-async function configureOpenCodeReview(): Promise<void> {
+export async function configureOpenCodeReview(): Promise<void> {
   const rootPath = workspaceDirectory() ?? activeFileDirectory();
   const root = rootPath ? vscode.Uri.file(rootPath) : undefined;
   if (!root) {
@@ -114,12 +111,5 @@ async function configureOpenCodeReview(): Promise<void> {
 
   void vscode.window.showInformationMessage(
     "OpenCode will now ask before each edit. Start a new agent thread to apply it.",
-  );
-}
-
-export function registerOpenCodeReviewCommand(): vscode.Disposable {
-  return vscode.commands.registerCommand(
-    CONFIGURE_OPENCODE_REVIEW_COMMAND,
-    configureOpenCodeReview,
   );
 }

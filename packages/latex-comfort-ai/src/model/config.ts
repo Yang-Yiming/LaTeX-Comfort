@@ -97,7 +97,7 @@ export function resolveProviderConfig(
   if (!model) throw new Error("model is required for an OpenAI-compatible provider.");
   if (preset.requiresApiKey && !apiKey?.trim()) {
     throw new Error(
-      `${preset.label} API key is required. Run "LaTeX Comfort AI: Configure Provider".`,
+      `${preset.label} API key is required. Run "LaTeX Comfort AI: Configure AI".`,
     );
   }
 
