@@ -15,7 +15,7 @@ import {
   relativeToFolder,
   resolveFolderUri,
 } from "../../shared/workspace-files";
-import { addConfirmationText, candidateQuickPick } from "./add-flow";
+import { addConfirmationQuickPick, candidateQuickPick } from "./add-flow";
 import { parseBibliographyLenient } from "./bibtex";
 import { uniqueCitationKey } from "./citation-key";
 import {
@@ -1521,12 +1521,23 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       if (key !== resolved.key) {
         resolved = { ...resolved, key, bibtex: renameBibtexKey(resolved.bibtex, key) };
       }
-      const confirmation = await vscode.window.showWarningMessage(
-        addConfirmationText(resolved),
-        { modal: true },
-        "Add Paper",
+      const cite = citationText(
+        resolved.key,
+        this.defaultCiteCommand(
+          latexEditor && !latexEditor.document.isClosed ? latexEditor.document.uri : undefined,
+        ),
       );
-      if (confirmation !== "Add Paper") return;
+      const confirmation = await vscode.window.showQuickPick(
+        addConfirmationQuickPick(resolved, cite),
+        {
+          title: `Add Paper: ${resolved.title}`,
+          placeHolder: "Confirm adding this paper to the bibliography (Esc to cancel)",
+          matchOnDescription: true,
+          matchOnDetail: true,
+          ignoreFocusOut: true,
+        },
+      );
+      if (!confirmation) return;
 
       const document = await vscode.workspace.openTextDocument(this.bibliographyUri);
       const before = document.getText();
@@ -1544,17 +1555,7 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
       await document.save();
       await this.refresh(this.currentFolder);
 
-      const next = await vscode.window.showInformationMessage(
-        `Added ${resolved.title}.`,
-        "Insert Citation",
-      );
-      if (next === "Insert Citation") {
-        const cite = citationText(
-          resolved.key,
-          this.defaultCiteCommand(
-            latexEditor && !latexEditor.document.isClosed ? latexEditor.document.uri : undefined,
-          ),
-        );
+      if (confirmation.action === "add-and-insert") {
         if (latexEditor && !latexEditor.document.isClosed && latexSelection) {
           const editor = await vscode.window.showTextDocument(latexEditor.document, {
             viewColumn: latexEditor.viewColumn,
@@ -1567,8 +1568,10 @@ export class PapersController implements vscode.WebviewViewProvider, vscode.Disp
           });
         } else {
           await vscode.env.clipboard.writeText(cite);
-          void vscode.window.showInformationMessage(`${cite} copied.`);
+          void vscode.window.showInformationMessage(`Added ${resolved.title}. ${cite} copied.`);
         }
+      } else {
+        void vscode.window.showInformationMessage(`Added ${resolved.title}.`);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
