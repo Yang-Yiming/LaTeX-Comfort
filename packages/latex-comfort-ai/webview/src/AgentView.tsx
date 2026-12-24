@@ -42,6 +42,7 @@ export interface AgentViewProps {
   onDeleteThread(threadId: string): void;
   onSelectAgent(agentId: AgentUiAgentId): void;
   onSelectConfig(configId: string, value: string): void;
+  onSetVisibleModels?(values: string[] | null): void;
   onSelectApprovalMode(mode: AgentUiApprovalMode): void;
   onConfigureOpenCodeReview(): void;
   onResolvePermission(permissionId: string, optionId?: string): void;
@@ -984,28 +985,83 @@ function groupOptions(options: AgentUiConfigOption["options"]) {
   return [...groups.entries()].map(([provider, entries]) => ({ provider, entries }));
 }
 
+export function visibleModelOptions(
+  options: AgentUiConfigOption["options"],
+  visibleModels?: string[],
+): AgentUiConfigOption["options"] {
+  if (!visibleModels || visibleModels.length === 0) return options;
+  const allowed = new Set(visibleModels);
+  const filtered = options.filter((entry) => allowed.has(entry.value));
+  return filtered.length > 0 ? filtered : options;
+}
+
+export function toggleVisibleModel(
+  allValues: string[],
+  currentVisible: string[] | undefined,
+  targetValue: string,
+): string[] | null {
+  const active = new Set(
+    currentVisible && currentVisible.length > 0 ? currentVisible : allValues,
+  );
+  if (active.has(targetValue)) {
+    if (active.size <= 1) return [...active];
+    active.delete(targetValue);
+  } else {
+    active.add(targetValue);
+  }
+  const next = allValues.filter((value) => active.has(value));
+  if (next.length === 0) return [...active];
+  return next.length === allValues.length ? null : next;
+}
+
 function ConfigPicker({
   option,
+  visibleModels,
   onChange,
+  onSetVisibleModels,
 }: {
   option: AgentUiConfigOption;
+  visibleModels?: string[];
   onChange(configId: string, value: string): void;
+  onSetVisibleModels?(values: string[] | null): void;
 }) {
   const [open, setOpen] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const current = option.options.find((entry) => entry.value === option.currentValue);
   const model = option.id === "model" || option.category === "model";
+  const canManage = model && option.options.length > 1 && Boolean(onSetVisibleModels);
+  const curated = useMemo(
+    () => (model ? visibleModelOptions(option.options, visibleModels) : option.options),
+    [model, option.options, visibleModels],
+  );
+  const visibleSet = useMemo(() => {
+    const active = curated.map((entry) => entry.value);
+    return new Set(active);
+  }, [curated]);
+  const sourceOptions = managing ? option.options : curated;
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle
-      ? option.options.filter((entry) => entry.label.toLowerCase().includes(needle) || entry.value.toLowerCase().includes(needle))
-      : option.options;
-  }, [option.options, query]);
+      ? sourceOptions.filter((entry) => entry.label.toLowerCase().includes(needle) || entry.value.toLowerCase().includes(needle))
+      : sourceOptions;
+  }, [sourceOptions, query]);
   const groups = useMemo(() => groupOptions(filtered), [filtered]);
+  const allValues = useMemo(
+    () => option.options.map((entry) => entry.value),
+    [option.options],
+  );
+  const isFiltered = Boolean(
+    model && visibleModels && visibleModels.length > 0 && curated.length < option.options.length,
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setManaging(false);
+      setQuery("");
+      return;
+    }
     const close = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -1035,7 +1091,7 @@ function ConfigPicker({
               <input
                 value={query}
                 aria-label={`Search ${option.name.toLowerCase()}`}
-                placeholder="Search models…"
+                placeholder={managing ? "Filter models to show…" : "Search models…"}
                 onChange={(event) => setQuery(event.target.value)}
                 autoFocus
               />
@@ -1045,27 +1101,91 @@ function ConfigPicker({
             {groups.length > 0 ? groups.map((group) => (
               <div className="lattice-picker-group" key={group.provider}>
                 {model ? <div className="lattice-picker-group-label">{group.provider}</div> : null}
-                {group.entries.map((entry) => (
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={entry.value === option.currentValue}
-                    data-active={entry.value === option.currentValue || undefined}
-                    className="lattice-picker-option"
-                    key={entry.value}
-                    onClick={() => {
-                      setOpen(false);
-                      setQuery("");
-                      onChange(option.id, entry.value);
-                    }}
-                  >
-                    <span>{entry.label}</span>
-                    {entry.value === option.currentValue ? <Icon name="check" size={13} /> : null}
-                  </button>
-                ))}
+                {group.entries.map((entry) => {
+                  if (managing) {
+                    const checked = visibleSet.has(entry.value);
+                    const isLastChecked = checked && visibleSet.size <= 1;
+                    return (
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={checked}
+                        disabled={isLastChecked}
+                        data-active={checked || undefined}
+                        className="lattice-picker-option"
+                        key={entry.value}
+                        onClick={() => {
+                          if (!onSetVisibleModels) return;
+                          onSetVisibleModels(
+                            toggleVisibleModel(allValues, visibleModels, entry.value),
+                          );
+                        }}
+                      >
+                        <span>{entry.label}</span>
+                        <span className="lattice-picker-check" aria-hidden="true">
+                          {checked ? <Icon name="check" size={13} /> : null}
+                        </span>
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={entry.value === option.currentValue}
+                      data-active={entry.value === option.currentValue || undefined}
+                      className="lattice-picker-option"
+                      key={entry.value}
+                      onClick={() => {
+                        setOpen(false);
+                        setQuery("");
+                        onChange(option.id, entry.value);
+                      }}
+                    >
+                      <span>{entry.label}</span>
+                      {entry.value === option.currentValue ? <Icon name="check" size={13} /> : null}
+                    </button>
+                  );
+                })}
               </div>
             )) : <p className="lattice-picker-empty">No models match “{query}”.</p>}
           </div>
+          {canManage ? (
+            <div className="lattice-picker-footer">
+              {managing ? (
+                <>
+                  <button
+                    type="button"
+                    className="lattice-picker-footer-action"
+                    disabled={!isFiltered}
+                    onClick={() => onSetVisibleModels?.(null)}
+                  >
+                    Show all
+                  </button>
+                  <button
+                    type="button"
+                    className="lattice-picker-footer-action is-primary"
+                    onClick={() => setManaging(false)}
+                  >
+                    Done
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="lattice-picker-footer-action is-full"
+                  onClick={() => setManaging(true)}
+                >
+                  <span>Manage visible models</span>
+                  {isFiltered ? (
+                    <span className="lattice-picker-count">
+                      {curated.length}/{option.options.length}
+                    </span>
+                  ) : null}
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1247,6 +1367,7 @@ function AgentComposer({
   onOpenPermissionDiff,
   onSelectAgent,
   onSelectConfig,
+  onSetVisibleModels,
   onAuthenticate,
   onOpenSettings,
 }: {
@@ -1271,6 +1392,7 @@ function AgentComposer({
   onOpenPermissionDiff(permissionId: string, index: number): void;
   onSelectAgent(agentId: AgentUiAgentId): void;
   onSelectConfig(configId: string, value: string): void;
+  onSetVisibleModels?(values: string[] | null): void;
   onAuthenticate(methodId?: string): void;
   onOpenSettings(): void;
 }) {
@@ -1492,7 +1614,13 @@ function AgentComposer({
                 showConfigure={snapshot.agentId === "opencode"}
               />
               {snapshot.configOptions.map((option) => (
-                <ConfigPicker key={option.id} option={option} onChange={onSelectConfig} />
+                <ConfigPicker
+                  key={option.id}
+                  option={option}
+                  visibleModels={snapshot.visibleModels}
+                  onChange={onSelectConfig}
+                  onSetVisibleModels={onSetVisibleModels}
+                />
               ))}
             </div>
             <div className="lattice-composer-actions">
@@ -1846,6 +1974,7 @@ export function AgentView(props: AgentViewProps) {
           onOpenPermissionDiff={props.onOpenPermissionDiff}
           onSelectAgent={props.onSelectAgent}
           onSelectConfig={props.onSelectConfig}
+          onSetVisibleModels={props.onSetVisibleModels}
           onAuthenticate={props.onAuthenticate}
           onOpenSettings={props.onOpenSettings}
         />

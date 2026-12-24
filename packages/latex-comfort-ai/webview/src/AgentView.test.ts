@@ -2,7 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentUiSnapshot } from "@latex-comfort/shared";
-import { AgentView, fileMentionQuery, slashCommandQuery } from "./AgentView";
+import {
+  AgentView,
+  fileMentionQuery,
+  slashCommandQuery,
+  toggleVisibleModel,
+  visibleModelOptions,
+} from "./AgentView";
 
 function snapshot(overrides: Partial<AgentUiSnapshot> = {}): AgentUiSnapshot {
   return {
@@ -53,6 +59,7 @@ function render(value: AgentUiSnapshot): string {
       onDeleteThread: noop,
       onSelectAgent: noop,
       onSelectConfig: noop,
+      onSetVisibleModels: noop,
       onSelectApprovalMode: noop,
       onConfigureOpenCodeReview: noop,
       onResolvePermission: noop,
@@ -233,5 +240,29 @@ describe("AgentView", () => {
   it("renders a stop control while the agent is running", () => {
     const html = render(snapshot({ phase: "running" }));
     expect(html).toContain("Stop agent");
+  });
+
+  it("filters visible models and toggles curation state cleanly", () => {
+    const options = [
+      { value: "provider/a", label: "Model A" },
+      { value: "provider/b", label: "Model B" },
+      { value: "provider/c", label: "Model C" },
+    ];
+    const allValues = options.map((entry) => entry.value);
+
+    expect(visibleModelOptions(options, undefined)).toEqual(options);
+    expect(visibleModelOptions(options, ["provider/b"])).toEqual([options[1]]);
+    expect(visibleModelOptions(options, ["provider/stale"])).toEqual(options);
+
+    expect(toggleVisibleModel(allValues, undefined, "provider/b")).toEqual([
+      "provider/a",
+      "provider/c",
+    ]);
+    expect(
+      toggleVisibleModel(allValues, ["provider/a", "provider/c"], "provider/b"),
+    ).toBeNull();
+    expect(toggleVisibleModel(allValues, ["provider/a"], "provider/a")).toEqual(
+      ["provider/a"],
+    );
   });
 });

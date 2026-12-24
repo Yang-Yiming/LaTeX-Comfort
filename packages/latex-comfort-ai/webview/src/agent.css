@@ -1386,6 +1386,71 @@ summary:focus-visible {
   text-align: center;
 }
 
+.lattice-picker-option:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.lattice-picker-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lattice-picker-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 4px 2px 1px;
+  border-top: 1px solid var(--agent-border);
+}
+
+.lattice-picker-footer-action {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--agent-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lattice-picker-footer-action.is-full {
+  width: 100%;
+}
+
+.lattice-picker-footer-action.is-primary {
+  color: var(--agent-ink);
+}
+
+.lattice-picker-footer-action:hover:not(:disabled) {
+  background: var(--agent-hover);
+  color: var(--agent-ink);
+}
+
+.lattice-picker-footer-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lattice-picker-count {
+  color: var(--agent-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .lattice-phase {
   display: inline-flex;
   align-items: center;

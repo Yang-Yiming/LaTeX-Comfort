@@ -79,6 +79,9 @@ export function AgentApp() {
       onSelectConfig={(configId, value) =>
         vscode.postMessage({ type: "agentSelectConfig", configId, value })
       }
+      onSetVisibleModels={(values) =>
+        vscode.postMessage({ type: "agentSetVisibleModels", values })
+      }
       onSelectApprovalMode={(mode) =>
         vscode.postMessage({ type: "agentSelectApprovalMode", mode })
       }
